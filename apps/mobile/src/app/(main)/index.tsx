@@ -1,26 +1,39 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Text,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { router, useFocusEffect, useIsFocused } from 'expo-router';
+import { router, useFocusEffect, useIsFocused, type Href } from 'expo-router';
 import { useAuth } from '../../lib/auth';
 import { useHeader } from '../../lib/header';
-import { Colors } from '../../lib/theme';
+import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
+import { formatIDR } from '../../lib/trips';
 import {
   BannerCard,
+  BookingCard,
   ConfirmDialog,
+  FadeSlideIn,
+  formatTimeLeft,
+  isHoldExpired,
+  SectionTitle,
   showPopup,
   SketchSpinner,
   SnapCardSlider,
 } from '../../components/app-ui';
-import { PromotionService, type Promo } from '../../services/promotion.service';
+import {
+  PromotionService,
+  type Promo,
+  type PromoRedemption,
+} from '../../services/promotion.service';
 import { PointsService } from '../../services/points.service';
+import { BookingService, type Booking } from '../../services/booking.service';
+import { TripService, type FerryRoute } from '../../services/trip.service';
 
 export default function HomeScreen() {
   const { ready, session, profile, refreshProfile, signOut } = useAuth();
@@ -28,24 +41,41 @@ export default function HomeScreen() {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [promos, setPromos] = useState<Promo[]>([]);
   const [points, setPoints] = useState<number | null>(null);
+  const [redemptions, setRedemptions] = useState<PromoRedemption[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [routes, setRoutes] = useState<FerryRoute[]>([]);
+  const [now, setNow] = useState(() => Date.now());
   const isFocused = useIsFocused();
 
-  const loadHomeData = useCallback(async () => {
-    try {
-      const [promoList, myPoints] = await Promise.all([
-        PromotionService.list(),
-        PointsService.getMyPoints(),
-      ]);
-      setPromos(promoList);
-      setPoints(myPoints.balance);
-    } catch {
-      // keep last known data on transient failures
+  const loadHomeData = useCallback(async (forceRoutes = false) => {
+    const [promoRes, pointsRes, redRes, bookingRes, routeRes] = await Promise.allSettled([
+      PromotionService.list(),
+      PointsService.getMyPoints(),
+      PromotionService.myRedemptions(),
+      BookingService.listMine(),
+      TripService.getRoutes({ force: forceRoutes }),
+    ]);
+
+    if (promoRes.status === 'fulfilled') setPromos(promoRes.value);
+    if (pointsRes.status === 'fulfilled') setPoints(pointsRes.value.balance);
+    if (redRes.status === 'fulfilled') {
+      const current = Date.now();
+      setRedemptions(
+        redRes.value.redemptions.filter(
+          (r) =>
+            r.status === 'issued' &&
+            (!r.expires_at || new Date(r.expires_at).getTime() > current),
+        ),
+      );
     }
+    if (bookingRes.status === 'fulfilled') setBookings(bookingRes.value.bookings);
+    if (routeRes.status === 'fulfilled') setRoutes(routeRes.value);
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      void loadHomeData();
+      setNow(Date.now());
+      void loadHomeData(false);
     }, [loadHomeData]),
   );
 
@@ -55,12 +85,45 @@ export default function HomeScreen() {
     }
   }, [ready, session]);
 
+  const activeHold = useMemo(
+    () =>
+      bookings.find((b) => b.status === 'held' && !isHoldExpired(b, now)) ?? null,
+    [bookings, now],
+  );
+
+  const latestPaid = useMemo(
+    () => bookings.find((b) => b.status === 'paid') ?? null,
+    [bookings],
+  );
+
+  const routeNames = useMemo(
+    () => Object.fromEntries(routes.map((r) => [r.id, `${r.from} → ${r.to}`])),
+    [routes],
+  );
+
+  const popularRoutes = useMemo(() => routes.slice(0, 6), [routes]);
+
+  // Live 1s countdown when user has a pending payment hold
+  useEffect(() => {
+    if (!isFocused || !activeHold) return;
+    const t = setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (new Date(activeHold.payment_expires_at).getTime() <= current) {
+        TripService.invalidate();
+        void loadHomeData(true);
+      }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [isFocused, activeHold, loadHomeData]);
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     PromotionService.invalidate();
     try {
       const next = await refreshProfile();
-      await loadHomeData();
+      await loadHomeData(true);
+      setNow(Date.now());
       if (!next) {
         showPopup({
           type: 'error',
@@ -87,6 +150,35 @@ export default function HomeScreen() {
     ? `@${profile.username}${pointsLabel}`
     : pointsLabel.replace(/^ • /, '') || 'Member NYX';
   const initials = displayName.trim().slice(0, 2).toUpperCase();
+
+  const quickActions: {
+    icon: keyof typeof Ionicons.glyphMap;
+    label: string;
+    sub: string;
+    onPress: () => void;
+  }[] = useMemo(
+    () => [
+      {
+        icon: 'pricetag-outline',
+        label: 'Promo',
+        sub: 'Tukar poin',
+        onPress: () => router.push('/promo' as Href),
+      },
+      {
+        icon: 'help-circle-outline',
+        label: 'FAQ',
+        sub: 'Tanya jawab',
+        onPress: () => router.push({ pathname: '/info/[slug]', params: { slug: 'qna' } }),
+      },
+      {
+        icon: 'help-buoy-outline',
+        label: 'Bantuan',
+        sub: 'Panduan',
+        onPress: () => router.push({ pathname: '/info/[slug]', params: { slug: 'bantuan' } }),
+      },
+    ],
+    [],
+  );
 
   useHeader(
     session
@@ -117,6 +209,7 @@ export default function HomeScreen() {
     <LinearGradient colors={Colors.bgGradient} style={styles.flex}>
       <ScrollView
         contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -126,22 +219,180 @@ export default function HomeScreen() {
           />
         }
       >
-        <SnapCardSlider
-          active={isFocused}
-          data={promos}
-          keyExtractor={(promo) => promo.id}
-          renderItem={(promo) => (
-            <BannerCard
-              tag={promo.tag}
-              title={promo.title}
-              sub={promo.sub}
-              image={promo.image}
+        {activeHold ? (
+          <FadeSlideIn beginY={10} active={isFocused}>
+            <Pressable
+              style={styles.holdBanner}
               onPress={() =>
-                router.push({ pathname: '/promo/[id]', params: { id: promo.id } })
+                router.push({ pathname: '/payment/[id]', params: { id: activeHold.id } })
               }
+            >
+              <View style={styles.holdIcon}>
+                <Ionicons name="time-outline" size={20} color={Colors.warning} />
+              </View>
+              <View style={styles.holdText}>
+                <Text style={styles.holdTitle}>Menunggu pembayaran</Text>
+                <Text style={styles.holdSub}>
+                  {routeNames[activeHold.route_id] ?? activeHold.route_id} • Sisa{' '}
+                  {formatTimeLeft(activeHold.payment_expires_at, now)}
+                </Text>
+              </View>
+              <View style={styles.holdAction}>
+                <Text style={styles.holdActionText}>Bayar</Text>
+              </View>
+            </Pressable>
+          </FadeSlideIn>
+        ) : null}
+
+        {promos.length > 0 ? (
+          <View style={styles.sliderWrap}>
+            <SnapCardSlider
+              active={isFocused}
+              data={promos}
+              keyExtractor={(promo) => promo.id}
+              renderItem={(promo) => (
+                <BannerCard
+                  tag={promo.tag}
+                  title={promo.title}
+                  sub={promo.sub}
+                  image={promo.image}
+                  onPress={() =>
+                    router.push({ pathname: '/promo/[id]', params: { id: promo.id } })
+                  }
+                />
+              )}
             />
-          )}
-        />
+          </View>
+        ) : null}
+
+        <FadeSlideIn beginY={12} active={isFocused} delay={40}>
+          <View style={styles.statsRow}>
+            <Pressable
+              style={styles.statCard}
+              onPress={() => router.push('/promo' as Href)}
+            >
+              <Text style={styles.statLabel}>Poin member</Text>
+              <Text style={styles.statValue}>
+                {points === null ? '-' : points.toLocaleString('id-ID')}
+              </Text>
+              <Text style={styles.statHint}>Tukar di promo</Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.statCard}
+              onPress={() =>
+                router.push({ pathname: '/info/[slug]', params: { slug: 'coupon' } })
+              }
+            >
+              <Text style={styles.statLabel}>Kupon aktif</Text>
+              <Text style={styles.statValue}>{redemptions.length}</Text>
+              <Text style={styles.statHint}>
+                {redemptions.length > 0 ? 'Siap dipakai' : 'Belum ada kupon'}
+              </Text>
+            </Pressable>
+          </View>
+        </FadeSlideIn>
+
+        <FadeSlideIn beginY={12} active={isFocused} delay={80}>
+          <View style={styles.quickGrid}>
+            {quickActions.map((action) => (
+              <Pressable
+                key={action.label}
+                style={({ pressed }) => [
+                  styles.quickItem,
+                  pressed && styles.quickItemPressed,
+                ]}
+                onPress={action.onPress}
+              >
+                <View style={styles.quickIcon}>
+                  <Ionicons name={action.icon} size={18} color={Colors.primary} />
+                </View>
+                <Text style={styles.quickLabel} numberOfLines={1}>
+                  {action.label}
+                </Text>
+                <Text style={styles.quickSub} numberOfLines={1}>
+                  {action.sub}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </FadeSlideIn>
+
+        {popularRoutes.length > 0 ? (
+          <FadeSlideIn beginY={12} active={isFocused} delay={120}>
+            <View style={styles.sectionHeader}>
+              <SectionTitle>Rute Populer</SectionTitle>
+              <Pressable onPress={() => router.push('/pesan')} hitSlop={8}>
+                <Text style={styles.seeAll}>Lihat semua</Text>
+              </Pressable>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.routesScroll}
+            >
+              {popularRoutes.map((r) => {
+                const minPrice = r.schedules.reduce(
+                  (min, s) => Math.min(min, s.price),
+                  r.schedules[0]?.price ?? 0,
+                );
+                const maxAvail = r.schedules.reduce((sum, s) => {
+                  const vals = Object.values(s.available ?? {});
+                  return sum + vals.reduce((a, b) => a + b, 0);
+                }, 0);
+                return (
+                  <Pressable
+                    key={r.id}
+                    style={styles.routeCard}
+                    onPress={() =>
+                      router.push({ pathname: '/pesan', params: { routeId: r.id } })
+                    }
+                  >
+                    <View style={styles.routeIconRow}>
+                      <View style={styles.routeIcon}>
+                        <Ionicons name="boat-outline" size={16} color={Colors.primary} />
+                      </View>
+                      <Text style={styles.routeScheduleCount}>
+                        {r.schedules.length} jadwal
+                      </Text>
+                    </View>
+                    <Text style={styles.routeName}>
+                      {r.from} → {r.to}
+                    </Text>
+                    <View style={styles.routeFooter}>
+                      <View>
+                        <Text style={styles.routePriceLabel}>Mulai dari</Text>
+                        <Text style={styles.routePrice}>{formatIDR(minPrice)}</Text>
+                      </View>
+                      <Text style={styles.routeSeats}>Sisa {maxAvail}</Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </FadeSlideIn>
+        ) : null}
+
+        {latestPaid ? (
+          <FadeSlideIn beginY={12} active={isFocused} delay={160}>
+            <View style={styles.sectionHeader}>
+              <SectionTitle>Tiket Lunas Terbaru</SectionTitle>
+              <Pressable onPress={() => router.push('/riwayat')} hitSlop={8}>
+                <Text style={styles.seeAll}>Semua tiket</Text>
+              </Pressable>
+            </View>
+            <View style={styles.paddedBlock}>
+              <BookingCard
+                booking={latestPaid}
+                routeName={routeNames[latestPaid.route_id]}
+                onPress={() =>
+                  router.push({ pathname: '/booking/[id]', params: { id: latestPaid.id } })
+                }
+              />
+            </View>
+          </FadeSlideIn>
+        ) : null}
       </ScrollView>
 
       <ConfirmDialog
@@ -175,7 +426,197 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   scroll: {
-    paddingTop: 24,
+    paddingTop: 20,
     paddingBottom: 120,
+    gap: 20,
+  },
+  sliderWrap: {
+    marginTop: -4,
+  },
+  holdBanner: {
+    marginHorizontal: Spacing.xl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: Radius.lg,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  holdIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: Radius.md,
+    backgroundColor: '#FEF3C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  holdText: {
+    flex: 1,
+  },
+  holdTitle: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  holdSub: {
+    fontSize: FontSize.sm,
+    color: Colors.textMuted,
+    marginTop: 2,
+    fontVariant: ['tabular-nums'],
+  },
+  holdAction: {
+    backgroundColor: Colors.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: Radius.sm,
+  },
+  holdActionText: {
+    color: Colors.surfaceWhite,
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    paddingHorizontal: Spacing.xl,
+    gap: 12,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: Colors.surfaceWhite,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+    padding: 16,
+    gap: 4,
+  },
+  statLabel: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+  },
+  statValue: {
+    fontSize: FontSize.heading,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+    fontVariant: ['tabular-nums'],
+  },
+  statHint: {
+    fontSize: FontSize.xs,
+    color: Colors.primary,
+    fontWeight: FontWeight.medium,
+  },
+  quickGrid: {
+    flexDirection: 'row',
+    paddingHorizontal: Spacing.xl,
+    gap: 12,
+  },
+  quickItem: {
+    flex: 1,
+    alignItems: 'flex-start',
+    backgroundColor: Colors.surfaceWhite,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+    padding: 12,
+  },
+  quickItemPressed: {
+    backgroundColor: Colors.primarySoft,
+    borderColor: Colors.primary,
+  },
+  quickIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  quickLabel: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  quickSub: {
+    fontSize: FontSize.xs,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.xl,
+    marginBottom: 10,
+  },
+  seeAll: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+    color: Colors.primary,
+  },
+  routesScroll: {
+    paddingHorizontal: Spacing.xl,
+    gap: 12,
+  },
+  routeCard: {
+    width: 210,
+    backgroundColor: Colors.surfaceWhite,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+    padding: 14,
+    gap: 10,
+  },
+  routeIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  routeIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: Radius.sm,
+    backgroundColor: Colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  routeScheduleCount: {
+    fontSize: FontSize.xs,
+    color: Colors.textSecondary,
+    fontWeight: FontWeight.medium,
+  },
+  routeName: {
+    fontSize: FontSize.lg,
+    lineHeight: 20,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+    minHeight: 40,
+  },
+  routeFooter: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderLight,
+  },
+  routePriceLabel: {
+    fontSize: FontSize.xs,
+    color: Colors.textSecondary,
+  },
+  routePrice: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.primary,
+    fontVariant: ['tabular-nums'],
+  },
+  routeSeats: {
+    fontSize: FontSize.xs,
+    color: Colors.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  paddedBlock: {
+    paddingHorizontal: Spacing.xl,
   },
 });

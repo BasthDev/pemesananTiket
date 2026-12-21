@@ -99,7 +99,7 @@ const INFO_PAGES: Record<string, InfoPage> = {
       },
       {
         q: 'Bagaimana cara menggunakan poin member?',
-        a: 'Poin yang terkumpul otomatis ditambahkan setelah tiket lunas. Buka Detail Promo untuk menukar poin menjadi voucher tiket gratis, lalu gunakan voucher saat memesan di tab Pesan.',
+        a: 'Poin yang terkumpul otomatis ditambahkan setelah tiket lunas. Buka Detail Promo untuk menukar poin menjadi kupon tiket gratis, lalu gunakan kupon saat memesan di tab Pesan.',
       },
       {
         q: 'Apa yang harus dibawa saat check-in?',
@@ -108,12 +108,12 @@ const INFO_PAGES: Record<string, InfoPage> = {
     ],
   },
   coupon: {
-    title: 'Coupon Saya',
-    subtitle: 'Promo yang tersedia untuk akun Anda',
+    title: 'Kupon Saya',
+    subtitle: 'Tukar poin menjadi kupon tiket',
     empty: {
       icon: 'pricetag-outline',
-      title: 'Belum ada coupon',
-      desc: 'Coupon promo akan muncul di sini saat tersedia untuk akun Anda',
+      title: 'Belum ada kupon',
+      desc: 'Kupon promo akan muncul di sini saat tersedia untuk akun Anda',
     },
   },
 };

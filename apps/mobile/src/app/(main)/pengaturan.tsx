@@ -54,7 +54,7 @@ const SETTINGS_ROWS: { icon: keyof typeof Ionicons.glyphMap; title: string; subt
   },
   {
     icon: 'pricetag-outline',
-    title: 'Coupon Saya',
+    title: 'Kupon Saya',
     subtitle: 'Promo yang tersedia untuk akun Anda',
     slug: 'coupon',
   },

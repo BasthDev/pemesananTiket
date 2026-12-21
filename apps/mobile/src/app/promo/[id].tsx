@@ -81,7 +81,7 @@ export default function PromoDetailScreen() {
       setPointsBalance(myPoints.balance);
       showPopup({
         type: 'success',
-        title: 'Voucher Diterbitkan',
+        title: 'Kupon Diterbitkan',
         message: `Tiket ${redeemClass} gratis berlaku 24 jam. Gunakan saat memesan tiket di tab Pesan.`,
       });
     } catch (e) {

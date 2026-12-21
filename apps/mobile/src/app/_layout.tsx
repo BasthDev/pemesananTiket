@@ -45,6 +45,7 @@ export default function RootLayout() {
                   <Stack.Screen name="verify-otp" />
                   <Stack.Screen name="profile" />
                   <Stack.Screen name="change-password" />
+                  <Stack.Screen name="promo/index" />
                   <Stack.Screen name="promo/[id]" />
                   <Stack.Screen name="booking/[id]" />
                   <Stack.Screen name="payment/[id]" />

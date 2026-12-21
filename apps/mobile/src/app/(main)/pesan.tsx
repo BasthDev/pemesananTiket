@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { router, useFocusEffect, useIsFocused } from 'expo-router';
+import { router, useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
 import {
@@ -231,6 +231,7 @@ export default function PesanScreen() {
     subtitle: 'Pilih rute, jadwal, dan penumpang',
   });
 
+  const params = useLocalSearchParams<{ routeId?: string }>();
   const [routeId, setRouteId] = useState<string | null>(null);
   const [routePickerVisible, setRoutePickerVisible] = useState(false);
   const [routes, setRoutes] = useState<FerryRoute[]>([]);
@@ -292,6 +293,18 @@ export default function PesanScreen() {
       cancelled = true;
     };
   }, [refreshRoutes, refreshRedemptions]);
+
+  useEffect(() => {
+    const incoming = params.routeId;
+    if (!incoming) return;
+    if (routes.length > 0 && !routes.some((r) => r.id === incoming)) return;
+    setRouteId((prev) => {
+      if (prev === incoming) return prev;
+      setDepSchedule(null);
+      setRetSchedule(null);
+      return incoming;
+    });
+  }, [params.routeId, routes]);
 
   const routeOptions: PickerOption[] = useMemo(
     () =>
@@ -693,7 +706,7 @@ export default function PesanScreen() {
 
           {redemptions.length > 0 ? (
             <FadeSlideIn beginY={14} active={isFocused} delay={360}>
-              <SectionTitle>Voucher Promo</SectionTitle>
+              <SectionTitle>Kupon Promo</SectionTitle>
               <View style={styles.chipRowWrap}>
                 {redemptions.map((red) => {
                   const active = redemptionId === red.id;
@@ -711,7 +724,7 @@ export default function PesanScreen() {
                           showPopup({
                             type: 'info',
                             title: 'Kelas Tidak Cocok',
-                            message: `Voucher ini hanya berlaku untuk kelas ${red.class}.`,
+                            message: `Kupon ini hanya berlaku untuk kelas ${red.class}.`,
                           });
                         } else {
                           setRedemptionId(red.id);
