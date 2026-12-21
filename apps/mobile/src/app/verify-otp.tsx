@@ -88,8 +88,8 @@ export default function VerifyOtpScreen() {
       await refreshProfile();
       if (!isMountedRef.current) return;
       setBtnState('success');
-      showPopup({ type: 'success', title: 'Email Terverifikasi', message: 'Akun Anda siap digunakan' });
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      showPopup({ type: 'success', title: 'Email terverifikasi', message: 'Akun Anda siap digunakan' });
+      await new Promise((resolve) => setTimeout(resolve, 950));
       if (isMountedRef.current) router.replace('/');
     } catch (e) {
       showPopup({
@@ -159,7 +159,7 @@ export default function VerifyOtpScreen() {
               <MorphingLoadingButton
                 state={btnState}
                 idleText="Verifikasi & Lanjutkan"
-                successText="Terverifikasi!"
+                successText="Terverifikasi"
                 onPress={() => handleVerify()}
                 disabled={isResending || otpCode.trim().length < 6}
               />

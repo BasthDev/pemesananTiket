@@ -39,6 +39,10 @@ const LIST_TTL_MS = 5 * 60 * 1000;
 let listCache: { ts: number; data: Promo[] } | null = null;
 let listInflight: Promise<Promo[]> | null = null;
 
+export function invalidatePromoCache() {
+  listCache = null;
+}
+
 async function fetchPromos(): Promise<Promo[]> {
   const res = await apiRequest<{ promotions: ApiPromo[] }>('/promotions');
   const promos = res.promotions.map((p) => ({
@@ -76,6 +80,8 @@ export const PromotionService = {
     }
     return listInflight;
   },
+
+  invalidate: invalidatePromoCache,
 
   async getById(id: string): Promise<Promo | null> {
     const all = await PromotionService.list();

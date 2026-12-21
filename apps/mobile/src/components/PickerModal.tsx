@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Animated,
   FlatList,
   KeyboardAvoidingView,
   Modal,
@@ -29,6 +30,8 @@ interface Props {
   onClose: () => void;
   searchPlaceholder?: string;
   searchable?: boolean;
+  /** 'sheet' = bottom sheet kecil (untuk sedikit opsi), 'screen' = full screen */
+  presentation?: 'screen' | 'sheet';
 }
 
 export default function PickerModal({
@@ -40,9 +43,46 @@ export default function PickerModal({
   onClose,
   searchPlaceholder = 'Cari',
   searchable = true,
+  presentation = 'screen',
 }: Props) {
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
+  const isSheet = presentation === 'sheet';
+  const [sheetMounted, setSheetMounted] = useState(false);
+  const [progress] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (!isSheet) return;
+    let anim: Animated.CompositeAnimation | null = null;
+    if (visible) {
+      const raf = requestAnimationFrame(() => {
+        setSheetMounted(true);
+        progress.setValue(0);
+        anim = Animated.timing(progress, {
+          toValue: 1,
+          duration: 240,
+          useNativeDriver: true,
+        });
+        anim.start();
+      });
+      return () => {
+        cancelAnimationFrame(raf);
+        anim?.stop();
+      };
+    }
+    anim = Animated.timing(progress, {
+      toValue: 0,
+      duration: 180,
+      useNativeDriver: true,
+    });
+    anim.start(({ finished }) => {
+      if (finished) setSheetMounted(false);
+    });
+    return () => anim?.stop();
+  }, [isSheet, visible, progress]);
+
+  const scrimOpacity = progress.interpolate({ inputRange: [0, 1], outputRange: [0, 1] });
+  const sheetY = progress.interpolate({ inputRange: [0, 1], outputRange: [480, 0] });
 
   const close = () => {
     setQuery('');
@@ -63,6 +103,71 @@ export default function PickerModal({
         (o.sub ?? '').toLowerCase().includes(q),
     );
   }, [options, query]);
+
+  const renderRow = ({ item }: { item: PickerOption }) => {
+    const active = item.id === selectedId;
+    return (
+      <Pressable
+        onPress={() => handleSelect(item)}
+        style={[styles.row, active && styles.rowActive]}
+      >
+        <View style={styles.rowText}>
+          <Text style={styles.rowLabel} numberOfLines={1}>
+            {item.label}
+          </Text>
+          {item.sub ? (
+            <Text style={styles.rowSub} numberOfLines={1}>
+              {item.sub}
+            </Text>
+          ) : null}
+        </View>
+        {active ? (
+          <Ionicons name="checkmark-circle" size={22} color={Colors.primary} />
+        ) : (
+          <Ionicons name="ellipse-outline" size={22} color={Colors.borderCard} />
+        )}
+      </Pressable>
+    );
+  };
+
+  if (presentation === 'sheet') {
+    return (
+      <Modal
+        visible={sheetMounted}
+        transparent
+        animationType="none"
+        onRequestClose={close}
+        statusBarTranslucent
+      >
+        <View style={styles.sheetBg}>
+          <Animated.View style={[styles.sheetScrim, { opacity: scrimOpacity }]}>
+            <Pressable style={styles.sheetScrimFill} onPress={close} />
+          </Animated.View>
+          <Animated.View
+            style={[styles.sheetCard, { transform: [{ translateY: sheetY }] }]}
+          >
+            <Pressable onPress={(e) => e.stopPropagation()}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>{title}</Text>
+              <Pressable onPress={close} hitSlop={14} style={styles.headerBtn}>
+                <Ionicons name="close" size={22} color={Colors.textSecondary} />
+              </Pressable>
+            </View>
+            <View style={styles.sheetList}>
+              {filtered.map((item) => (
+                <React.Fragment key={item.id}>{renderRow({ item })}</React.Fragment>
+              ))}
+              {filtered.length === 0 ? (
+                <Text style={styles.empty}>Tidak ada hasil yang cocok</Text>
+              ) : null}
+            </View>
+            </Pressable>
+          </Animated.View>
+        </View>
+      </Modal>
+    );
+  }
 
   return (
     <Modal
@@ -114,31 +219,7 @@ export default function PickerModal({
             keyboardDismissMode="on-drag"
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
-            renderItem={({ item }) => {
-              const active = item.id === selectedId;
-              return (
-                <Pressable
-                  onPress={() => handleSelect(item)}
-                  style={[styles.row, active && styles.rowActive]}
-                >
-                  <View style={styles.rowText}>
-                    <Text style={styles.rowLabel} numberOfLines={1}>
-                      {item.label}
-                    </Text>
-                    {item.sub ? (
-                      <Text style={styles.rowSub} numberOfLines={1}>
-                        {item.sub}
-                      </Text>
-                    ) : null}
-                  </View>
-                  {active ? (
-                    <Ionicons name="checkmark-circle" size={22} color={Colors.primary} />
-                  ) : (
-                    <Ionicons name="ellipse-outline" size={22} color={Colors.borderCard} />
-                  )}
-                </Pressable>
-              );
-            }}
+            renderItem={renderRow}
             ListEmptyComponent={
               <Text style={styles.empty}>Tidak ada hasil yang cocok</Text>
             }
@@ -152,6 +233,51 @@ export default function PickerModal({
 const styles = StyleSheet.create({
   flex: {
     flex: 1,
+  },
+  sheetBg: {
+    flex: 1,
+  },
+  sheetScrim: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: Colors.scrim,
+  },
+  sheetScrimFill: {
+    flex: 1,
+  },
+  sheetCard: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: Colors.surfaceWhite,
+    borderTopLeftRadius: Radius.xxl,
+    borderTopRightRadius: Radius.xxl,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 28,
+    maxHeight: '60%',
+  },
+  sheetHandle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Colors.borderLight,
+    marginBottom: 14,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  sheetTitle: {
+    fontSize: FontSize.xxl,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  sheetList: {
+    maxHeight: 320,
   },
   screen: {
     flex: 1,

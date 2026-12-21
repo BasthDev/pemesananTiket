@@ -1,5 +1,5 @@
-import React from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, FontSize, FontWeight, Radius } from '../lib/theme';
 import { formatIDR } from '../lib/trips';
@@ -60,10 +60,49 @@ export default function SchedulePickerModal({
   onSelect,
   onClose,
 }: Props) {
+  const [mounted, setMounted] = useState(visible);
+  const [progress] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    let anim: Animated.CompositeAnimation | null = null;
+    if (visible) {
+      const raf = requestAnimationFrame(() => {
+        setMounted(true);
+        progress.setValue(0);
+        anim = Animated.timing(progress, {
+          toValue: 1,
+          duration: 240,
+          useNativeDriver: true,
+        });
+        anim.start();
+      });
+      return () => {
+        cancelAnimationFrame(raf);
+        anim?.stop();
+      };
+    }
+    anim = Animated.timing(progress, {
+      toValue: 0,
+      duration: 180,
+      useNativeDriver: true,
+    });
+    anim.start(({ finished }) => {
+      if (finished) setMounted(false);
+    });
+    return () => anim?.stop();
+  }, [visible, progress]);
+
+  const scrimOpacity = progress.interpolate({ inputRange: [0, 1], outputRange: [0, 1] });
+  const sheetY = progress.interpolate({ inputRange: [0, 1], outputRange: [480, 0] });
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.bg} onPress={onClose}>
-        <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
+    <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose}>
+      <View style={styles.bg}>
+        <Animated.View style={[styles.scrim, { opacity: scrimOpacity }]}>
+          <Pressable style={styles.scrimFill} onPress={onClose} />
+        </Animated.View>
+        <Animated.View style={[styles.card, { transform: [{ translateY: sheetY }] }]}>
+          <Pressable onPress={(e) => e.stopPropagation()}>
           <View style={styles.handle} />
           <View style={styles.header}>
             <View>
@@ -135,8 +174,9 @@ export default function SchedulePickerModal({
               })
             )}
           </ScrollView>
-        </Pressable>
-      </Pressable>
+          </Pressable>
+        </Animated.View>
+      </View>
     </Modal>
   );
 }
@@ -144,10 +184,19 @@ export default function SchedulePickerModal({
 const styles = StyleSheet.create({
   bg: {
     flex: 1,
+  },
+  scrim: {
+    ...StyleSheet.absoluteFill,
     backgroundColor: Colors.scrim,
-    justifyContent: 'flex-end',
+  },
+  scrimFill: {
+    flex: 1,
   },
   card: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
     backgroundColor: Colors.surfaceWhite,
     borderTopLeftRadius: Radius.xxl,
     borderTopRightRadius: Radius.xxl,

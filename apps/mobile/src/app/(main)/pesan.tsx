@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { router, useIsFocused } from 'expo-router';
+import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
 import {
@@ -31,6 +31,7 @@ import {
   type SailingSlot,
 } from '../../services/trip.service';
 import { BookingService } from '../../services/booking.service';
+import { consumeBookingFormReset } from '../../lib/bookingFormReset';
 import {
   PromotionService,
   type Promo,
@@ -149,6 +150,7 @@ function PassengerForm({
       selectedId: value.title,
       onSelect: (o: PickerOption) => onChange({ title: o.id as Title }),
       searchable: false,
+      presentation: 'sheet' as const,
     },
     nationality: {
       title: 'Kewarganegaraan',
@@ -157,6 +159,7 @@ function PassengerForm({
       onSelect: (o: PickerOption) => onChange({ nationality: o.id }),
       searchable: true,
       searchPlaceholder: 'Cari negara',
+      presentation: 'screen' as const,
     },
   } as const;
 
@@ -215,6 +218,7 @@ function PassengerForm({
             'searchPlaceholder' in active ? active.searchPlaceholder : 'Cari'
           }
           searchable={active.searchable}
+          presentation={active.presentation}
         />
       ) : null}
     </View>
@@ -343,7 +347,7 @@ export default function PesanScreen() {
     (!retDate || retSchedule !== null);
   const effectiveTotal = redemptionId ? 0 : total;
 
-  const resetBooking = () => {
+  const resetBooking = useCallback(() => {
     setShowResetConfirm(false);
     setRouteId(null);
     setDepDate(null);
@@ -355,7 +359,14 @@ export default function PesanScreen() {
     setKids([]);
     setCabinClass(CLASSES[0]);
     setRedemptionId(null);
-  };
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshRedemptions();
+      if (consumeBookingFormReset()) resetBooking();
+    }, [resetBooking, refreshRedemptions]),
+  );
 
   const isPassengerComplete = (p: Passenger) =>
     p.name.trim().length > 0 &&

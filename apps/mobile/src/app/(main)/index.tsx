@@ -57,6 +57,7 @@ export default function HomeScreen() {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
+    PromotionService.invalidate();
     try {
       const next = await refreshProfile();
       await loadHomeData();

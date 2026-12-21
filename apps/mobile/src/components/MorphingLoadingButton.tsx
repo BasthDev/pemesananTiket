@@ -15,12 +15,13 @@ import Animated, {
   interpolateColor,
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
 import { Colors, FontSize, FontWeight, Radius } from '../lib/theme';
 
-export type MorphButtonState = 'idle' | 'loading' | 'success';
+export type MorphButtonState = 'idle' | 'loading' | 'success' | 'reset';
 
 interface Props {
   state: MorphButtonState;
@@ -74,14 +75,18 @@ export default function MorphingLoadingButton({
       );
     } else if (state === 'success') {
       morphProgress.value = withTiming(0, { duration: 300, easing: MORPH_EASING });
-      colorProgress.value = withTiming(1, { duration: 260 });
+      colorProgress.value = withTiming(1, { duration: 260, easing: MORPH_EASING });
 
-      idleOpacity.value = withTiming(0, { duration: 100 });
-      spinnerOpacity.value = withTiming(0, { duration: 110 });
-      successOpacity.value = withTiming(1, { duration: 240 });
+      idleOpacity.value = withTiming(0, { duration: 90 });
+      spinnerOpacity.value = withTiming(0, { duration: 100 });
+      successOpacity.value = withDelay(
+        120,
+        withTiming(1, { duration: 220, easing: MORPH_EASING }),
+      );
 
       cancelAnimation(spinDeg);
     } else {
+      // 'idle' and 'reset' share the same visuals: primary color + idle text
       morphProgress.value = withTiming(0, { duration: 260, easing: MORPH_EASING });
       colorProgress.value = withTiming(0, { duration: 220 });
 
@@ -137,7 +142,7 @@ export default function MorphingLoadingButton({
     transform: [{ scale: interpolate(successOpacity.value, [0, 1], [0.9, 1]) }],
   }));
 
-  const isInteractive = state === 'idle' && !disabled;
+  const isInteractive = (state === 'idle' || state === 'reset') && !disabled;
 
   const handlePressIn = () => {
     if (!isInteractive) return;
@@ -162,7 +167,7 @@ export default function MorphingLoadingButton({
         <Animated.View
           style={[
             styles.button,
-            disabled && state === 'idle' && styles.disabled,
+            disabled && (state === 'idle' || state === 'reset') && styles.disabled,
             buttonAnimatedStyle,
           ]}
         >

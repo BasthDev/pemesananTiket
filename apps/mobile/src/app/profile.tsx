@@ -262,7 +262,7 @@ export default function ProfileScreen() {
               <MorphingLoadingButton
                 state={btnState}
                 idleText="Simpan Perubahan"
-                successText="Tersimpan!"
+                successText="Tersimpan"
                 onPress={handleSave}
                 disabled={!isDirty || isUploading}
                 style={{ marginTop: 10 }}

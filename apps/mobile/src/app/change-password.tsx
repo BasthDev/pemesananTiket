@@ -147,7 +147,7 @@ export default function ChangePasswordScreen() {
               <MorphingLoadingButton
                 state={btnState}
                 idleText="Simpan Password"
-                successText="Tersimpan!"
+                successText="Tersimpan"
                 onPress={handleSave}
                 style={{ marginTop: 12 }}
               />

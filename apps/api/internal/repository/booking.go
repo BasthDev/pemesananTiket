@@ -50,7 +50,7 @@ func (r *BookingRepository) ExpireStaleHolds(ctx context.Context, tx pgx.Tx, sai
 		SET status = 'expired', updated_at = NOW()
 		WHERE status = 'held'
 		  AND payment_expires_at < NOW()
-		  AND ($1 = '' OR sailing_id = $1::uuid)
+		  AND ($1 = '' OR sailing_id = $1::uuid OR return_sailing_id = $1::uuid)
 		RETURNING id
 	`, sailingID)
 	if err != nil {

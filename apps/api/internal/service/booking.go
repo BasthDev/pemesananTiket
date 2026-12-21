@@ -47,7 +47,8 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 	if err != nil {
 		return nil, ErrInvalidInput
 	}
-	today := time.Now().Truncate(24 * time.Hour)
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	if depDate.Before(today) {
 		return nil, ErrInvalidInput
 	}
@@ -114,6 +115,41 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 	var retSailing *domain.Sailing
 	if in.ReturnSailingID != nil {
 		retSailing = sailings[*in.ReturnSailingID]
+	}
+
+	// Reject sailings that don't operate on the requested weekday, or
+	// whose departure time has already passed today (client-side pickers
+	// disable these, but the API must enforce it too).
+	checkSchedule := func(sl *domain.Sailing, date time.Time) error {
+		if len(sl.DaysOfWeek) > 0 {
+			wd := int32(date.Weekday())
+			operates := false
+			for _, d := range sl.DaysOfWeek {
+				if d == wd {
+					operates = true
+					break
+				}
+			}
+			if !operates {
+				return ErrInvalidInput
+			}
+		}
+		if date.Equal(today) && len(sl.DepartTime) >= 5 {
+			if dep, err := time.Parse("15:04", sl.DepartTime[:5]); err == nil {
+				if dep.Hour()*60+dep.Minute() <= now.Hour()*60+now.Minute() {
+					return ErrInvalidInput
+				}
+			}
+		}
+		return nil
+	}
+	if err := checkSchedule(sailing, depDate); err != nil {
+		return nil, err
+	}
+	if retSailing != nil {
+		if err := checkSchedule(retSailing, retDate); err != nil {
+			return nil, err
+		}
 	}
 
 	for _, sl := range sailings {

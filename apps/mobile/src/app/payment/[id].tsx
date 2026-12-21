@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -13,13 +13,16 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../../lib/auth';
 import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
+import { markBookingFormReset } from '../../lib/bookingFormReset';
 import { formatIDR } from '../../lib/trips';
 import {
   FadeSlideIn,
   HeaderBackButton,
   isHoldExpired,
+  MorphingLoadingButton,
   SectionTitle,
   showPopup,
+  type MorphButtonState,
 } from '../../components/app-ui';
 import { BookingService, type Booking } from '../../services/booking.service';
 import { TripService, type FerryRoute } from '../../services/trip.service';
@@ -98,8 +101,16 @@ export default function PaymentScreen() {
   const [routes, setRoutes] = useState<FerryRoute[]>([]);
   const [loading, setLoading] = useState(true);
   const [methodId, setMethodId] = useState<string | null>(null);
-  const [paying, setPaying] = useState(false);
+  const [payState, setPayState] = useState<MorphButtonState>('idle');
   const [now, setNow] = useState(() => Date.now());
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useHeader({
     title: 'Pembayaran',
@@ -150,27 +161,34 @@ export default function PaymentScreen() {
   );
   const expired = booking ? isHoldExpired(booking) : false;
   const canPay =
-    !!booking && booking.status === 'held' && !expired && !!methodId && !paying;
+    !!booking && booking.status === 'held' && !expired && !!methodId && payState === 'idle';
+
+  const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   const handlePay = async () => {
     if (!booking || !canPay) return;
-    setPaying(true);
+    setPayState('loading');
     try {
       await BookingService.pay(booking.id);
+      if (!isMountedRef.current) return;
+      setPayState('success');
+      markBookingFormReset();
+      await waitMs(950);
+      if (!isMountedRef.current) return;
       showPopup({
         type: 'success',
-        title: 'Pembayaran Berhasil',
-        message: 'Tiket Anda telah lunas. E-tiket tersedia di detail pemesanan.',
+        title: 'Pembayaran berhasil',
+        message: 'E-tiket tersedia di detail pemesanan',
       });
       router.replace({ pathname: '/booking/[id]', params: { id: booking.id } });
     } catch (e) {
+      if (!isMountedRef.current) return;
       showPopup({
         type: 'error',
-        title: 'Pembayaran Gagal',
-        message: e instanceof Error ? e.message : 'Coba beberapa saat lagi.',
+        title: 'Pembayaran gagal',
+        message: e instanceof Error ? e.message : 'Coba beberapa saat lagi',
       });
-    } finally {
-      setPaying(false);
+      setPayState('idle');
     }
   };
 
@@ -349,23 +367,20 @@ export default function PaymentScreen() {
       </ScrollView>
 
       <View style={styles.bottomBar}>
-        <Pressable
+        <MorphingLoadingButton
+          state={payState}
+          idleText={
+            expired
+              ? 'Waktu Pembayaran Habis'
+              : booking.total_price === 0
+                ? 'Konfirmasi Tiket (Gratis)'
+                : `Bayar ${formatIDR(booking.total_price)}`
+          }
+          successText="Menyiapkan tiket"
           onPress={handlePay}
           disabled={!canPay}
-          style={[styles.payBtn, !canPay && styles.payBtnDisabled]}
-        >
-          {paying ? (
-            <ActivityIndicator size="small" color={Colors.surfaceWhite} />
-          ) : (
-            <Text style={styles.payBtnText}>
-              {expired
-                ? 'Waktu Pembayaran Habis'
-                : booking.total_price === 0
-                  ? 'Konfirmasi Tiket (Gratis)'
-                  : `Bayar ${formatIDR(booking.total_price)}`}
-            </Text>
-          )}
-        </Pressable>
+          height={54}
+        />
         {!methodId && !expired ? (
           <Text style={styles.payHint}>Pilih metode pembayaran untuk melanjutkan</Text>
         ) : null}
@@ -491,8 +506,6 @@ const styles = StyleSheet.create({
     fontWeight: FontWeight.semibold,
     color: Colors.textSecondary,
     marginBottom: 8,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
   },
   groupCard: {
     backgroundColor: Colors.surfaceWhite,
@@ -585,21 +598,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.backgroundLight,
     borderTopWidth: 1,
     borderTopColor: Colors.borderLight,
-  },
-  payBtn: {
-    height: 54,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  payBtnDisabled: {
-    opacity: 0.5,
-  },
-  payBtnText: {
-    color: Colors.surfaceWhite,
-    fontSize: FontSize.xl,
-    fontWeight: FontWeight.semibold,
   },
   payHint: {
     fontSize: FontSize.sm,

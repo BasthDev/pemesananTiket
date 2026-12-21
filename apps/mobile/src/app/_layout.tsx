@@ -47,6 +47,7 @@ export default function RootLayout() {
                   <Stack.Screen name="change-password" />
                   <Stack.Screen name="promo/[id]" />
                   <Stack.Screen name="booking/[id]" />
+                  <Stack.Screen name="payment/[id]" />
                   <Stack.Screen name="info/[slug]" />
                 </Stack>
               </View>

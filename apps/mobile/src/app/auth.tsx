@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -16,7 +16,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { TextInput as PaperTextInput } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthService } from '../services/auth.service';
 import { PENDING_PROFILE_KEY, useAuth } from '../lib/auth';
@@ -83,8 +83,13 @@ export default function AuthScreen() {
   const [gender, setGender] = useState('');
 
   const isMountedRef = useRef(true);
+  const submittingRef = useRef(false);
   const age = useMemo(() => calcAge(dob), [dob]);
-  const isLoading = btnStates.login !== 'idle' || btnStates.register !== 'idle';
+  const isLoading =
+    btnStates.login === 'loading' ||
+    btnStates.login === 'success' ||
+    btnStates.register === 'loading' ||
+    btnStates.register === 'success';
   const mode: 'login' | 'register' = page === 1 ? 'register' : 'login';
   const setBtn = (m: 'login' | 'register', s: MorphButtonState) =>
     setBtnStates((prev) => ({ ...prev, [m]: s }));
@@ -106,12 +111,24 @@ export default function AuthScreen() {
   }, []);
 
   useEffect(() => {
-    if (ready && session) {
+    if (ready && session && !submittingRef.current) {
       router.replace('/');
     }
   }, [ready, session]);
 
   const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // Reset button state when leaving the screen (e.g. back from verify-otp)
+  // so a stale morph doesn't greet the user on return.
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        submittingRef.current = false;
+        setBtnStates({ login: 'idle', register: 'idle' });
+      },
+      [],
+    ),
+  );
 
   const handleSubmit = async () => {
     if (isLoading) return;
@@ -127,22 +144,26 @@ export default function AuthScreen() {
     }
 
     if (mode === 'login') {
+      submittingRef.current = true;
       setBtn(mode, 'loading');
       try {
         await AuthService.signIn(trimmedEmail, password);
         if (!isMountedRef.current) return;
         setBtn(mode, 'success');
+        // Wait for morph expand (300ms) + text reveal so "Sedang masuk" is clearly visible
+        await waitMs(950);
+        if (!isMountedRef.current) return;
         showPopup({ type: 'success', title: 'Berhasil masuk', message: 'Selamat datang kembali di NYX' });
-        await waitMs(1000);
-        if (isMountedRef.current) router.replace('/');
+        router.replace('/');
       } catch (e) {
-        const msg = e instanceof Error ? e.message : 'Login gagal.';
+        submittingRef.current = false;
+        const msg = e instanceof Error ? e.message : 'Login gagal';
         if (msg.toLowerCase().includes('belum diverifikasi')) {
           if (isMountedRef.current) setBtn(mode, 'idle');
           showPopup({
             type: 'info',
-            title: 'Verifikasi Diperlukan',
-            message: 'Mengirim ulang kode OTP ke email Anda...',
+            title: 'Verifikasi diperlukan',
+            message: 'Mengirim ulang kode OTP ke email Anda',
           });
           try {
             await AuthService.resendSignupOtp(trimmedEmail);
@@ -152,7 +173,7 @@ export default function AuthScreen() {
           router.push({ pathname: '/verify-otp', params: { email: trimmedEmail } });
           return;
         }
-        showPopup({ type: 'error', title: 'Gagal Masuk', message: msg });
+        showPopup({ type: 'error', title: 'Gagal masuk', message: msg });
         if (isMountedRef.current) setBtn(mode, 'idle');
       }
       return;
@@ -184,6 +205,7 @@ export default function AuthScreen() {
       return;
     }
 
+    submittingRef.current = true;
     setBtn(mode, 'loading');
     try {
       const data = await AuthService.signUp(trimmedEmail, password);
@@ -198,25 +220,26 @@ export default function AuthScreen() {
 
       if (!isMountedRef.current) return;
       setBtn(mode, 'success');
-      await waitMs(1000);
+      // Wait for morph expand (300ms) + text reveal before navigating
+      await waitMs(950);
+      if (!isMountedRef.current) return;
 
       if (data.session) {
         showPopup({ type: 'success', title: 'Akun dibuat', message: 'Selamat datang di NYX' });
-        if (isMountedRef.current) router.replace('/');
+        router.replace('/');
       } else {
+        submittingRef.current = false;
         showPopup({
           type: 'success',
-          title: 'Kode OTP Terkirim',
-          message: `Silakan cek email ${trimmedEmail} untuk verifikasi.`,
+          title: 'Kode OTP terkirim',
+          message: `Cek email ${trimmedEmail} untuk verifikasi`,
         });
-        if (isMountedRef.current) {
-          setBtn(mode, 'idle');
-          router.push({ pathname: '/verify-otp', params: { email: trimmedEmail } });
-        }
+        router.push({ pathname: '/verify-otp', params: { email: trimmedEmail } });
       }
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Pendaftaran gagal.';
-      showPopup({ type: 'error', title: 'Gagal Daftar', message: msg });
+      submittingRef.current = false;
+      const msg = e instanceof Error ? e.message : 'Pendaftaran gagal';
+      showPopup({ type: 'error', title: 'Gagal daftar', message: msg });
       if (isMountedRef.current) setBtn(mode, 'idle');
     }
   };
@@ -288,7 +311,7 @@ export default function AuthScreen() {
                       <MorphingLoadingButton
                         state={btnStates.login}
                         idleText="Masuk"
-                        successText="Berhasil"
+                        successText="Sedang masuk"
                         onPress={handleSubmit}
                         style={{ marginTop: 8 }}
                       />
