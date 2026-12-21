@@ -37,8 +37,72 @@ func NewBookingService(
 	return &BookingService{db: db, bookings: bookings, trips: trips, promos: promos, points: points}
 }
 
-// HoldBooking reserves capacity on a sailing inside a transaction:
-// lock sailing row -> expire stale holds -> check class capacity -> insert hold.
+func uniqueSortedIDs(ids ...string) []string {
+	seen := make(map[string]struct{}, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// restoreReleasedBookings restores seats for bookings that atomically
+// transitioned out of status='held', locking sailings in deterministic sorted
+// order to prevent deadlocks even when multiple legs are restored concurrently.
+func (s *BookingService) restoreReleasedBookings(ctx context.Context, tx pgx.Tx, released []repository.ReleasedBooking) error {
+	if len(released) == 0 {
+		return nil
+	}
+
+	type seatKey struct {
+		sailingID string
+		class     string
+	}
+	deltas := map[seatKey]int{}
+	bookingIDs := make([]string, 0, len(released))
+	sailingSet := map[string]struct{}{}
+
+	for _, rb := range released {
+		bookingIDs = append(bookingIDs, rb.ID)
+		deltas[seatKey{sailingID: rb.SailingID, class: rb.Class}] += rb.Qty
+		sailingSet[rb.SailingID] = struct{}{}
+		if rb.ReturnSailingID != nil && *rb.ReturnSailingID != "" {
+			deltas[seatKey{sailingID: *rb.ReturnSailingID, class: rb.Class}] += rb.Qty
+			sailingSet[*rb.ReturnSailingID] = struct{}{}
+		}
+	}
+
+	sailingIDs := make([]string, 0, len(sailingSet))
+	for sid := range sailingSet {
+		sailingIDs = append(sailingIDs, sid)
+	}
+	sort.Strings(sailingIDs)
+
+	for _, sid := range sailingIDs {
+		for k, qty := range deltas {
+			if k.sailingID != sid || qty <= 0 {
+				continue
+			}
+			if err := s.trips.RestoreSeats(ctx, tx, k.sailingID, k.class, qty); err != nil {
+				return err
+			}
+		}
+	}
+
+	return s.promos.ReleaseRedemptionsForBookings(ctx, tx, bookingIDs)
+}
+
+// HoldBooking reserves seats on sailing(s) inside one atomic transaction:
+// dedupe & sort IDs -> lock sailing rows (FOR UPDATE) -> expire stale holds
+// & restore their seats -> atomically check & deduct sailings.capacity -> insert hold.
 func (s *BookingService) HoldBooking(ctx context.Context, userID string, in domain.HoldBookingInput) (*domain.Booking, error) {
 	if in.SailingID == "" || in.DepartureDate == "" {
 		return nil, ErrInvalidInput
@@ -90,26 +154,27 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 	}
 	defer tx.Rollback(ctx)
 
-	// Lock sailings in deterministic order (by ID) to avoid deadlocks
-	// when two users book opposite legs of the same route pair.
-	sailingIDs := []string{in.SailingID}
+	// Deduplicate and sort sailing IDs so concurrent opposite-leg roundtrip
+	// bookings always acquire row locks in the exact same order (no deadlocks).
+	rawIDs := []string{in.SailingID}
 	if in.ReturnSailingID != nil {
-		sailingIDs = append(sailingIDs, *in.ReturnSailingID)
+		rawIDs = append(rawIDs, *in.ReturnSailingID)
 	}
-	sort.Strings(sailingIDs)
-	sailings := map[string]*domain.Sailing{}
+	sailingIDs := uniqueSortedIDs(rawIDs...)
+
+	sailings := make(map[string]*domain.Sailing, len(sailingIDs))
 	for _, sid := range sailingIDs {
-		s, err := s.trips.GetSailingForUpdate(ctx, tx, sid)
+		sl, err := s.trips.GetSailingForUpdate(ctx, tx, sid)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil, ErrNotFound
 			}
 			return nil, err
 		}
-		if !s.Active {
+		if !sl.Active {
 			return nil, ErrInvalidState
 		}
-		sailings[sid] = s
+		sailings[sid] = sl
 	}
 	sailing := sailings[in.SailingID]
 	var retSailing *domain.Sailing
@@ -117,9 +182,6 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 		retSailing = sailings[*in.ReturnSailingID]
 	}
 
-	// Reject sailings that don't operate on the requested weekday, or
-	// whose departure time has already passed today (client-side pickers
-	// disable these, but the API must enforce it too).
 	checkSchedule := func(sl *domain.Sailing, date time.Time) error {
 		if len(sl.DaysOfWeek) > 0 {
 			wd := int32(date.Weekday())
@@ -152,27 +214,30 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 		}
 	}
 
-	for _, sl := range sailings {
-		expiredIDs, err := s.bookings.ExpireStaleHolds(ctx, tx, sl.ID)
+	// Expire any stale holds on the locked sailings and restore their seats
+	// before checking/deducting capacity for this new booking.
+	for _, sid := range sailingIDs {
+		expired, err := s.bookings.ExpireStaleHolds(ctx, tx, sid)
 		if err != nil {
 			return nil, err
 		}
-		if err := s.promos.ReleaseRedemptionsForBookings(ctx, tx, expiredIDs); err != nil {
+		if err := s.restoreReleasedBookings(ctx, tx, expired); err != nil {
 			return nil, err
 		}
 	}
 
-	// Capacity + price per leg; the same class applies to both legs.
-	legPrice := func(sl *domain.Sailing) (int, error) {
-		cap, ok := sl.Capacity[in.Class]
-		if !ok || cap <= 0 {
-			return 0, ErrInvalidClass
+	// Atomically check & reserve seats in sailings.capacity JSONB per leg.
+	reserveLeg := func(sl *domain.Sailing) (int, error) {
+		if _, ok := sl.CapacityTotal[in.Class]; !ok {
+			if _, okCap := sl.Capacity[in.Class]; !okCap {
+				return 0, ErrInvalidClass
+			}
 		}
-		sold, err := s.bookings.SoldQtyForClass(ctx, tx, sl.ID, in.Class)
+		ok, err := s.trips.ReserveSeats(ctx, tx, sl.ID, in.Class, qty)
 		if err != nil {
 			return 0, err
 		}
-		if sold+qty > cap {
+		if !ok {
 			return 0, ErrSoldOut
 		}
 		unit := sl.Price
@@ -182,13 +247,13 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 		return unit * qty, nil
 	}
 
-	depTotal, err := legPrice(sailing)
+	depTotal, err := reserveLeg(sailing)
 	if err != nil {
 		return nil, err
 	}
 	totalPrice := depTotal
 	if retSailing != nil {
-		retTotal, err := legPrice(retSailing)
+		retTotal, err := reserveLeg(retSailing)
 		if err != nil {
 			return nil, err
 		}
@@ -211,7 +276,6 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 		if red.Class != in.Class {
 			return nil, ErrRedemptionInvalid
 		}
-		// redemption covers the full ticket price for its class
 		pointsUsed = red.PointsCost
 		totalPrice = 0
 		redemptionID = &red.ID
@@ -270,25 +334,28 @@ func (s *BookingService) PayBooking(ctx context.Context, userID, bookingID strin
 		return nil, err
 	}
 	if !paid {
-		b, err := s.bookings.GetByID(ctx, bookingID, userID)
+		// Atomically expire if it is a stale hold; only the winning transaction
+		// gets a non-nil ReleasedBooking and restores seats.
+		released, err := s.bookings.ExpireBooking(ctx, tx, bookingID, userID)
 		if err != nil {
 			return nil, err
 		}
-		if b == nil {
-			return nil, ErrNotFound
-		}
-		// Sweep a stale hold so it stops showing as payable and frees
-		// any promo voucher attached to it.
-		if b.Status == domain.BookingHeld && b.PaymentExpiresAt.Before(time.Now()) {
-			if err := s.bookings.ExpireBooking(ctx, tx, bookingID, userID); err != nil {
-				return nil, err
-			}
-			if err := s.promos.ReleaseRedemptionsForBookings(ctx, tx, []string{bookingID}); err != nil {
+		if released != nil {
+			if err := s.restoreReleasedBookings(ctx, tx, []repository.ReleasedBooking{*released}); err != nil {
 				return nil, err
 			}
 			if err := tx.Commit(ctx); err != nil {
 				return nil, err
 			}
+			return nil, ErrInvalidState
+		}
+
+		b, err := s.bookings.GetByIDTx(ctx, tx, bookingID, userID)
+		if err != nil {
+			return nil, err
+		}
+		if b == nil {
+			return nil, ErrNotFound
 		}
 		return nil, ErrInvalidState
 	}
@@ -319,6 +386,8 @@ func (s *BookingService) PayBooking(ctx context.Context, userID, bookingID strin
 	return b, nil
 }
 
+// CancelBooking atomically transitions a held booking to cancelled and restores
+// its seats back to sailings.capacity exactly once, even under concurrent calls.
 func (s *BookingService) CancelBooking(ctx context.Context, userID, bookingID string) (*domain.Booking, error) {
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -326,12 +395,12 @@ func (s *BookingService) CancelBooking(ctx context.Context, userID, bookingID st
 	}
 	defer tx.Rollback(ctx)
 
-	ok, err := s.bookings.MarkCancelled(ctx, tx, bookingID, userID)
+	released, err := s.bookings.MarkCancelled(ctx, tx, bookingID, userID)
 	if err != nil {
 		return nil, err
 	}
-	if !ok {
-		b, err := s.bookings.GetByID(ctx, bookingID, userID)
+	if released == nil {
+		b, err := s.bookings.GetByIDTx(ctx, tx, bookingID, userID)
 		if err != nil {
 			return nil, err
 		}
@@ -341,6 +410,10 @@ func (s *BookingService) CancelBooking(ctx context.Context, userID, bookingID st
 		return nil, ErrInvalidState
 	}
 
+	if err := s.restoreReleasedBookings(ctx, tx, []repository.ReleasedBooking{*released}); err != nil {
+		return nil, err
+	}
+
 	b, err := s.bookings.GetByIDTx(ctx, tx, bookingID, userID)
 	if err != nil {
 		return nil, err
@@ -348,13 +421,37 @@ func (s *BookingService) CancelBooking(ctx context.Context, userID, bookingID st
 	if b == nil {
 		return nil, ErrNotFound
 	}
-	if err := s.promos.ReleaseRedemptionsForBookings(ctx, tx, []string{bookingID}); err != nil {
-		return nil, err
-	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return b, nil
+}
+
+// SweepExpiredHolds expires all held bookings past their 10-minute deadline,
+// safely restores their seats in sorted sailing order, and releases promo vouchers.
+// Safe to run concurrently from multiple workers/instances.
+func (s *BookingService) SweepExpiredHolds(ctx context.Context) (int, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+
+	expired, err := s.bookings.ExpireStaleHolds(ctx, tx, "")
+	if err != nil {
+		return 0, err
+	}
+	if len(expired) == 0 {
+		return 0, nil
+	}
+
+	if err := s.restoreReleasedBookings(ctx, tx, expired); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return len(expired), nil
 }
 
 func (s *BookingService) GetBooking(ctx context.Context, userID, bookingID string) (*domain.Booking, error) {

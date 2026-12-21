@@ -49,7 +49,7 @@ func (r *TripRepository) ListRoutesWithSailings(ctx context.Context) ([]domain.R
 	sailRows, err := r.db.Query(ctx, `
 		SELECT s.id, s.route_id, s.depart_time::text, s.arrive_time::text,
 		       s.duration_label, s.carrier, s.price, s.class_prices, s.days_of_week,
-		       s.capacity, s.active, s.created_at
+		       s.capacity, s.capacity_total, s.active, s.created_at
 		FROM public.sailings s
 		WHERE s.active
 		ORDER BY s.route_id, s.depart_time
@@ -62,10 +62,10 @@ func (r *TripRepository) ListRoutesWithSailings(ctx context.Context) ([]domain.R
 	sailings := []domain.Sailing{}
 	for sailRows.Next() {
 		var s domain.Sailing
-		var priceRaw, capRaw []byte
+		var priceRaw, capRaw, capTotalRaw []byte
 		if err := sailRows.Scan(&s.ID, &s.RouteID, &s.DepartTime, &s.ArriveTime,
 			&s.Duration, &s.Carrier, &s.Price, &priceRaw, &s.DaysOfWeek,
-			&capRaw, &s.Active, &s.CreatedAt); err != nil {
+			&capRaw, &capTotalRaw, &s.Active, &s.CreatedAt); err != nil {
 			return nil, err
 		}
 		if len(priceRaw) > 0 {
@@ -78,42 +78,14 @@ func (r *TripRepository) ListRoutesWithSailings(ctx context.Context) ([]domain.R
 				return nil, err
 			}
 		}
+		if len(capTotalRaw) > 0 {
+			if err := json.Unmarshal(capTotalRaw, &s.CapacityTotal); err != nil {
+				return nil, err
+			}
+		}
 		sailings = append(sailings, s)
 	}
 	if err := sailRows.Err(); err != nil {
-		return nil, err
-	}
-
-	// sold quantities per sailing+class (active bookings only),
-	// counting the sailing as outbound leg OR return leg
-	soldRows, err := r.db.Query(ctx, `
-		SELECT leg.sailing_id, b.class, COALESCE(SUM(b.qty), 0)
-		FROM public.bookings b
-		JOIN LATERAL (
-			VALUES (b.sailing_id), (b.return_sailing_id)
-		) AS leg(sailing_id) ON leg.sailing_id IS NOT NULL
-		WHERE b.status IN ('held', 'paid')
-		  AND NOT (b.status = 'held' AND b.payment_expires_at < NOW())
-		GROUP BY leg.sailing_id, b.class
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer soldRows.Close()
-
-	sold := map[string]map[string]int{} // sailingID -> class -> qty
-	for soldRows.Next() {
-		var sid, class string
-		var qty int
-		if err := soldRows.Scan(&sid, &class, &qty); err != nil {
-			return nil, err
-		}
-		if sold[sid] == nil {
-			sold[sid] = map[string]int{}
-		}
-		sold[sid][class] = qty
-	}
-	if err := soldRows.Err(); err != nil {
 		return nil, err
 	}
 
@@ -122,13 +94,13 @@ func (r *TripRepository) ListRoutesWithSailings(ctx context.Context) ([]domain.R
 		if !ok {
 			continue
 		}
-		s.Available = map[string]int{}
-		for class, cap := range s.Capacity {
-			avail := cap - sold[s.ID][class]
-			if avail < 0 {
-				avail = 0
+		// public.sailings.capacity now stores real-time remaining seats.
+		s.Available = make(map[string]int, len(s.Capacity))
+		for class, rem := range s.Capacity {
+			if rem < 0 {
+				rem = 0
 			}
-			s.Available[class] = avail
+			s.Available[class] = rem
 		}
 		routes[idx].Sailings = append(routes[idx].Sailings, s)
 	}
@@ -137,28 +109,82 @@ func (r *TripRepository) ListRoutesWithSailings(ctx context.Context) ([]domain.R
 }
 
 // GetSailingForUpdate locks the sailing row inside a transaction so
-// concurrent holds on the same sailing serialize (slot-capacity lock).
+// concurrent holds/restores on the same sailing serialize cleanly.
 func (r *TripRepository) GetSailingForUpdate(ctx context.Context, tx pgx.Tx, id string) (*domain.Sailing, error) {
 	var s domain.Sailing
-	var priceRaw, capRaw []byte
+	var priceRaw, capRaw, capTotalRaw []byte
 	err := tx.QueryRow(ctx, `
 		SELECT id, route_id, depart_time::text, arrive_time::text,
 		       duration_label, carrier, price, class_prices, days_of_week,
-		       capacity, active, created_at
+		       capacity, capacity_total, active, created_at
 		FROM public.sailings
 		WHERE id = $1
 		FOR UPDATE
 	`, id).Scan(&s.ID, &s.RouteID, &s.DepartTime, &s.ArriveTime,
 		&s.Duration, &s.Carrier, &s.Price, &priceRaw, &s.DaysOfWeek,
-		&capRaw, &s.Active, &s.CreatedAt)
+		&capRaw, &capTotalRaw, &s.Active, &s.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(priceRaw, &s.ClassPrices); err != nil {
-		return nil, err
+	if len(priceRaw) > 0 {
+		if err := json.Unmarshal(priceRaw, &s.ClassPrices); err != nil {
+			return nil, err
+		}
 	}
-	if err := json.Unmarshal(capRaw, &s.Capacity); err != nil {
-		return nil, err
+	if len(capRaw) > 0 {
+		if err := json.Unmarshal(capRaw, &s.Capacity); err != nil {
+			return nil, err
+		}
+	}
+	if len(capTotalRaw) > 0 {
+		if err := json.Unmarshal(capTotalRaw, &s.CapacityTotal); err != nil {
+			return nil, err
+		}
 	}
 	return &s, nil
+}
+
+// ReserveSeats atomically checks and deducts qty seats from sailings.capacity[class].
+// Returns false when the class does not exist or remaining seats are insufficient.
+// Caller must be inside a transaction (ideally holding the row lock via GetSailingForUpdate).
+func (r *TripRepository) ReserveSeats(ctx context.Context, tx pgx.Tx, sailingID, class string, qty int) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		UPDATE public.sailings
+		SET capacity = jsonb_set(
+			capacity,
+			ARRAY[$2],
+			to_jsonb((capacity->>$2)::int - $3),
+			false
+		)
+		WHERE id = $1
+		  AND capacity ? $2
+		  AND (capacity->>$2)::int >= $3
+	`, sailingID, class, qty)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// RestoreSeats atomically returns qty seats back to sailings.capacity[class],
+// clamped to capacity_total[class] so remaining seats can never exceed the max.
+// Caller must only invoke this for a booking that atomically transitioned out of 'held'.
+func (r *TripRepository) RestoreSeats(ctx context.Context, tx pgx.Tx, sailingID, class string, qty int) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE public.sailings
+		SET capacity = jsonb_set(
+			capacity,
+			ARRAY[$2],
+			to_jsonb(
+				LEAST(
+					COALESCE((capacity->>$2)::int, 0) + $3,
+					COALESCE((capacity_total->>$2)::int, COALESCE((capacity->>$2)::int, 0) + $3)
+				)
+			),
+			false
+		)
+		WHERE id = $1
+		  AND capacity ? $2
+	`, sailingID, class, qty)
+	return err
 }

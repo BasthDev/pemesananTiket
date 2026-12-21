@@ -159,7 +159,10 @@ export default function PickerModal({
                 <React.Fragment key={item.id}>{renderRow({ item })}</React.Fragment>
               ))}
               {filtered.length === 0 ? (
-                <Text style={styles.empty}>Tidak ada hasil yang cocok</Text>
+                <View style={styles.emptyWrap}>
+                  <Text style={styles.emptyTitle}>Tidak ada hasil</Text>
+                  <Text style={styles.emptySub}>Coba kata kunci pencarian lain</Text>
+                </View>
               ) : null}
             </View>
             </Pressable>
@@ -221,7 +224,10 @@ export default function PickerModal({
             showsVerticalScrollIndicator={false}
             renderItem={renderRow}
             ListEmptyComponent={
-              <Text style={styles.empty}>Tidak ada hasil yang cocok</Text>
+              <View style={styles.emptyWrap}>
+                <Text style={styles.emptyTitle}>Tidak ada hasil</Text>
+                <Text style={styles.emptySub}>Coba kata kunci pencarian lain</Text>
+              </View>
             }
           />
         </View>
@@ -348,10 +354,23 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginTop: 2,
   },
-  empty: {
+  emptyWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 32,
+    paddingHorizontal: 16,
+    gap: 4,
+  },
+  emptyTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+    textAlign: 'center',
+  },
+  emptySub: {
     fontSize: FontSize.md,
+    lineHeight: 18,
     color: Colors.textSecondary,
     textAlign: 'center',
-    paddingVertical: 32,
   },
 });

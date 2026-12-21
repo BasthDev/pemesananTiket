@@ -6,28 +6,28 @@ import (
 )
 
 type Promotion struct {
-	ID         string          `json:"id"`
-	Tag        string          `json:"tag"`
-	Title      string          `json:"title"`
-	Sub        string          `json:"sub"`
-	Detail     string          `json:"detail"`
-	ImageURL   *string         `json:"image_url"`
-	PointCosts map[string]int  `json:"point_costs"`
-	Active     bool            `json:"active"`
-	SortOrder  int             `json:"sort_order"`
-	CreatedAt  time.Time       `json:"created_at"`
+	ID         string         `json:"id"`
+	Tag        string         `json:"tag"`
+	Title      string         `json:"title"`
+	Sub        string         `json:"sub"`
+	Detail     string         `json:"detail"`
+	ImageURL   *string        `json:"image_url"`
+	PointCosts map[string]int `json:"point_costs"`
+	Active     bool           `json:"active"`
+	SortOrder  int            `json:"sort_order"`
+	CreatedAt  time.Time      `json:"created_at"`
 }
 
 type PromoRedemption struct {
-	ID          string     `json:"id"`
-	UserID      string     `json:"user_id"`
-	PromoID     string     `json:"promo_id"`
-	Class       string     `json:"class"`
-	PointsCost  int        `json:"points_cost"`
-	Status      string     `json:"status"`
-	BookingID   *string    `json:"booking_id"`
-	ExpiresAt   *time.Time `json:"expires_at"`
-	CreatedAt   time.Time  `json:"created_at"`
+	ID         string     `json:"id"`
+	UserID     string     `json:"user_id"`
+	PromoID    string     `json:"promo_id"`
+	Class      string     `json:"class"`
+	PointsCost int        `json:"points_cost"`
+	Status     string     `json:"status"`
+	BookingID  *string    `json:"booking_id"`
+	ExpiresAt  *time.Time `json:"expires_at"`
+	CreatedAt  time.Time  `json:"created_at"`
 }
 
 type RedeemInput struct {

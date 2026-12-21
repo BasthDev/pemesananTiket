@@ -9,13 +9,13 @@ import (
 )
 
 var (
-	ErrNotFound          = errors.New("data tidak ditemukan")
-	ErrSoldOut           = errors.New("kursi untuk kelas ini sudah penuh")
+	ErrNotFound           = errors.New("data tidak ditemukan")
+	ErrSoldOut            = errors.New("kursi untuk kelas ini sudah penuh")
 	ErrInsufficientPoints = errors.New("poin tidak cukup")
-	ErrInvalidClass      = errors.New("kelas tidak valid")
-	ErrInvalidState      = errors.New("status data tidak valid untuk aksi ini")
-	ErrRedemptionInvalid = errors.New("redeem promo tidak valid atau sudah dipakai")
-	ErrInvalidInput      = errors.New("input tidak valid")
+	ErrInvalidClass       = errors.New("kelas tidak valid")
+	ErrInvalidState       = errors.New("status data tidak valid untuk aksi ini")
+	ErrRedemptionInvalid  = errors.New("redeem promo tidak valid atau sudah dipakai")
+	ErrInvalidInput       = errors.New("input tidak valid")
 )
 
 var validClasses = map[string]bool{

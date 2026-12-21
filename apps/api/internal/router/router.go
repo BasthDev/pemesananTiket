@@ -11,7 +11,12 @@ import (
 	"nyx-project/api/internal/service"
 )
 
-func New(cfg *config.Config, db *pgxpool.Pool) http.Handler {
+type App struct {
+	Handler        http.Handler
+	BookingService *service.BookingService
+}
+
+func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	mux := http.NewServeMux()
 
 	profRepo := repository.NewProfileRepository(db)
@@ -65,5 +70,12 @@ func New(cfg *config.Config, db *pgxpool.Pool) http.Handler {
 	mux.Handle("POST /api/v1/bookings/{id}/pay", authMW(http.HandlerFunc(bookingHandler.Pay)))
 	mux.Handle("POST /api/v1/bookings/{id}/cancel", authMW(http.HandlerFunc(bookingHandler.Cancel)))
 
-	return middleware.CORS(mux)
+	return &App{
+		Handler:        middleware.CORS(mux),
+		BookingService: bookingSvc,
+	}
+}
+
+func New(cfg *config.Config, db *pgxpool.Pool) http.Handler {
+	return Build(cfg, db).Handler
 }

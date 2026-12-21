@@ -3,8 +3,11 @@ package database
 import (
 	"context"
 	"fmt"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"os"
+	"strconv"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func NewPostgres(ctx context.Context, connString string) (*pgxpool.Pool, error) {
@@ -12,14 +15,26 @@ func NewPostgres(ctx context.Context, connString string) (*pgxpool.Pool, error) 
 	if err != nil {
 		return nil, fmt.Errorf("parse db config: %w", err)
 	}
-	cfg.MaxConns = 15
-	cfg.MinConns = 2
-	cfg.MaxConnLifetime = time.Hour
+
+	maxConns := int32(8)
+	if v := os.Getenv("DB_MAX_CONNS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			maxConns = int32(n)
+		}
+	}
+
+	cfg.MaxConns = maxConns
+	cfg.MinConns = 1
+	cfg.MaxConnLifetime = 30 * time.Minute
+	cfg.MaxConnIdleTime = 5 * time.Minute
+	cfg.HealthCheckPeriod = 30 * time.Second
+
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("create db pool: %w", err)
 	}
 	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
 		return nil, fmt.Errorf("ping db: %w", err)
 	}
 	return pool, nil

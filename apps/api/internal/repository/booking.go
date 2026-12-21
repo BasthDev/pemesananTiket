@@ -14,6 +14,16 @@ type BookingRepository struct {
 	db *pgxpool.Pool
 }
 
+// ReleasedBooking captures the seats that must be restored after an atomic
+// transition out of status='held' (cancelled or expired).
+type ReleasedBooking struct {
+	ID              string
+	SailingID       string
+	ReturnSailingID *string
+	Class           string
+	Qty             int
+}
+
 func NewBookingRepository(db *pgxpool.Pool) *BookingRepository {
 	return &BookingRepository{db: db}
 }
@@ -41,49 +51,57 @@ func scanBooking(row pgx.Row) (*domain.Booking, error) {
 	return &b, nil
 }
 
-// ExpireStaleHolds marks timed-out holds as expired and returns their IDs
-// so callers can release attached promo redemptions. Runs inside the
-// booking transaction so capacity math never counts dead holds.
-func (r *BookingRepository) ExpireStaleHolds(ctx context.Context, tx pgx.Tx, sailingID string) ([]string, error) {
+// ExpireStaleHolds atomically marks timed-out holds as expired and returns
+// every transitioned booking so callers restore seats and promo redemptions
+// strictly once per booking.
+func (r *BookingRepository) ExpireStaleHolds(ctx context.Context, tx pgx.Tx, sailingID string) ([]ReleasedBooking, error) {
 	rows, err := tx.Query(ctx, `
 		UPDATE public.bookings
 		SET status = 'expired', updated_at = NOW()
 		WHERE status = 'held'
 		  AND payment_expires_at < NOW()
 		  AND ($1 = '' OR sailing_id = $1::uuid OR return_sailing_id = $1::uuid)
-		RETURNING id
+		RETURNING id, sailing_id, return_sailing_id, class, qty
 	`, sailingID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	ids := []string{}
+	out := []ReleasedBooking{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var rb ReleasedBooking
+		if err := rows.Scan(&rb.ID, &rb.SailingID, &rb.ReturnSailingID, &rb.Class, &rb.Qty); err != nil {
 			return nil, err
 		}
-		ids = append(ids, id)
+		out = append(out, rb)
 	}
-	return ids, rows.Err()
+	return out, rows.Err()
 }
 
-// ExpireBooking marks a single stale hold as expired inside a tx.
-func (r *BookingRepository) ExpireBooking(ctx context.Context, tx pgx.Tx, id, userID string) error {
-	_, err := tx.Exec(ctx, `
+// ExpireBooking atomically marks a single stale hold as expired inside a tx.
+// Returns non-nil only for the single winning transaction that transitioned it.
+func (r *BookingRepository) ExpireBooking(ctx context.Context, tx pgx.Tx, id, userID string) (*ReleasedBooking, error) {
+	var rb ReleasedBooking
+	err := tx.QueryRow(ctx, `
 		UPDATE public.bookings
 		SET status = 'expired', updated_at = NOW()
 		WHERE id = $1 AND user_id = $2
 		  AND status = 'held' AND payment_expires_at < NOW()
-	`, id, userID)
-	return err
+		RETURNING id, sailing_id, return_sailing_id, class, qty
+	`, id, userID).Scan(&rb.ID, &rb.SailingID, &rb.ReturnSailingID, &rb.Class, &rb.Qty)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &rb, nil
 }
 
 // SoldQtyForClass returns seats already committed (paid) or held
 // (non-expired) for a sailing+class, counting the sailing both as the
-// outbound leg and as someone's return leg. Caller must hold the
-// sailing row lock.
+// outbound leg and as someone's return leg.
 func (r *BookingRepository) SoldQtyForClass(ctx context.Context, tx pgx.Tx, sailingID, class string) (int, error) {
 	var qty int
 	err := tx.QueryRow(ctx, `
@@ -194,14 +212,22 @@ func (r *BookingRepository) MarkPaid(ctx context.Context, tx pgx.Tx, id, userID 
 	return tag.RowsAffected() == 1, nil
 }
 
-func (r *BookingRepository) MarkCancelled(ctx context.Context, tx pgx.Tx, id, userID string) (bool, error) {
-	tag, err := tx.Exec(ctx, `
+// MarkCancelled atomically transitions held -> cancelled inside a tx.
+// Returns non-nil only for the single winning transaction that transitioned it,
+// guaranteeing seats can never be restored twice under concurrent cancels/expires.
+func (r *BookingRepository) MarkCancelled(ctx context.Context, tx pgx.Tx, id, userID string) (*ReleasedBooking, error) {
+	var rb ReleasedBooking
+	err := tx.QueryRow(ctx, `
 		UPDATE public.bookings
 		SET status = 'cancelled', updated_at = NOW()
 		WHERE id = $1 AND user_id = $2 AND status = 'held'
-	`, id, userID)
-	if err != nil {
-		return false, err
+		RETURNING id, sailing_id, return_sailing_id, class, qty
+	`, id, userID).Scan(&rb.ID, &rb.SailingID, &rb.ReturnSailingID, &rb.Class, &rb.Qty)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
 	}
-	return tag.RowsAffected() == 1, nil
+	if err != nil {
+		return nil, err
+	}
+	return &rb, nil
 }

@@ -12,19 +12,20 @@ type FerryRoute struct {
 }
 
 type Sailing struct {
-	ID           string         `json:"id"`
-	RouteID      string         `json:"route_id"`
-	DepartTime   string         `json:"depart_time"`
-	ArriveTime   string         `json:"arrive_time"`
-	Duration     string         `json:"duration"`
-	Carrier      string         `json:"carrier"`
-	Price        int            `json:"price"`
-	ClassPrices  map[string]int `json:"class_prices"`
-	DaysOfWeek   []int32        `json:"days_of_week"`
-	Capacity     map[string]int `json:"capacity"`
-	Available    map[string]int `json:"available"`
-	Active       bool           `json:"active"`
-	CreatedAt    time.Time      `json:"created_at"`
+	ID            string         `json:"id"`
+	RouteID       string         `json:"route_id"`
+	DepartTime    string         `json:"depart_time"`
+	ArriveTime    string         `json:"arrive_time"`
+	Duration      string         `json:"duration"`
+	Carrier       string         `json:"carrier"`
+	Price         int            `json:"price"`
+	ClassPrices   map[string]int `json:"class_prices"`
+	DaysOfWeek    []int32        `json:"days_of_week"`
+	Capacity      map[string]int `json:"capacity"`
+	CapacityTotal map[string]int `json:"capacity_total"`
+	Available     map[string]int `json:"available"`
+	Active        bool           `json:"active"`
+	CreatedAt     time.Time      `json:"created_at"`
 }
 
 type RouteWithSailings struct {

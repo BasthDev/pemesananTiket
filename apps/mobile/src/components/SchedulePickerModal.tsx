@@ -116,11 +116,17 @@ export default function SchedulePickerModal({
 
           <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
             {schedules.length === 0 ? (
-              <Text style={styles.empty}>Tidak ada jadwal untuk tanggal ini</Text>
+              <View style={styles.emptyWrap}>
+                <Text style={styles.emptyTitle}>Tidak ada jadwal</Text>
+                <Text style={styles.emptySub}>Pilih tanggal keberangkatan lain</Text>
+              </View>
             ) : schedules.every((s) => scheduleUnavailable(s, date, cabinClass)) ? (
-              <Text style={styles.empty}>
-                Semua jadwal sudah berangkat atau penuh — pilih tanggal lain
-              </Text>
+              <View style={styles.emptyWrap}>
+                <Text style={styles.emptyTitle}>Semua jadwal tidak tersedia</Text>
+                <Text style={styles.emptySub}>
+                  Sudah berangkat atau penuh, pilih tanggal lain
+                </Text>
+              </View>
             ) : (
               schedules.map((s, i) => {
                 const disabled = scheduleUnavailable(s, date, cabinClass);
@@ -231,11 +237,24 @@ const styles = StyleSheet.create({
   list: {
     flexGrow: 0,
   },
-  empty: {
+  emptyWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 28,
+    paddingHorizontal: 16,
+    gap: 4,
+  },
+  emptyTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+    textAlign: 'center',
+  },
+  emptySub: {
     fontSize: FontSize.md,
+    lineHeight: 18,
     color: Colors.textSecondary,
     textAlign: 'center',
-    paddingVertical: 24,
   },
   row: {
     flexDirection: 'row',
