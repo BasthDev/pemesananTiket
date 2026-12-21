@@ -1,0 +1,15 @@
+{
+    "name":  "nyx-project",
+    "private":  true,
+    "workspaces":  [
+                       "apps/*"
+                   ],
+    "scripts":  {
+                    "dev":  "wt --maximized new-tab -d D:\\nyx-project\\apps\\api powershell -NoExit -Command \"go run ./cmd/server\" \";\" split-pane -V -s 0.5 -d D:\\nyx-project\\apps\\mobile powershell -NoExit -Command \"npm run start\"",
+                    "mobile":  "npm --workspace=apps/mobile run start",
+                    "api":  "cd apps/api \u0026\u0026 go run ./cmd/server"
+                },
+    "devDependencies":  {
+                            "concurrently":  "^9.1.2"
+                        }
+}

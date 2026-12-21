@@ -1,0 +1,69 @@
+package domain
+
+import (
+	"encoding/json"
+	"time"
+)
+
+type BookingStatus string
+
+const (
+	BookingHeld      BookingStatus = "held"
+	BookingPaid      BookingStatus = "paid"
+	BookingCancelled BookingStatus = "cancelled"
+	BookingExpired   BookingStatus = "expired"
+)
+
+type Passenger struct {
+	Title       string `json:"title"`
+	Name        string `json:"name"`
+	Nationality string `json:"nationality"`
+	Passport    string `json:"passport,omitempty"`
+}
+
+type Booking struct {
+	ID                  string        `json:"id"`
+	UserID              string        `json:"user_id"`
+	SailingID           string        `json:"sailing_id"`
+	RouteID             string        `json:"route_id"`
+	TripType            string        `json:"trip_type"`
+	Class               string        `json:"class"`
+	Passengers          []Passenger   `json:"passengers"`
+	Qty                 int           `json:"qty"`
+	DepartureDate       string        `json:"departure_date"`
+	ReturnSailingID     *string       `json:"return_sailing_id"`
+	ReturnDepartureDate *string       `json:"return_departure_date"`
+	UnitPrice           int           `json:"unit_price"`
+	TotalPrice          int           `json:"total_price"`
+	PointsUsed          int           `json:"points_used"`
+	RedemptionID        *string       `json:"redemption_id"`
+	Status              BookingStatus `json:"status"`
+	PaymentExpiresAt    time.Time     `json:"payment_expires_at"`
+	PaidAt              *time.Time    `json:"paid_at"`
+	CreatedAt           time.Time     `json:"created_at"`
+	UpdatedAt           time.Time     `json:"updated_at"`
+}
+
+type HoldBookingInput struct {
+	SailingID     string      `json:"sailing_id"`
+	DepartureDate string      `json:"departure_date"` // YYYY-MM-DD
+	TripType      string      `json:"trip_type"`      // oneway | roundtrip
+	Class         string      `json:"class"`
+	Passengers    []Passenger `json:"passengers"`
+	Qty           int         `json:"qty"`
+	RedemptionID  *string     `json:"redemption_id"`
+	// Return leg (roundtrip only). Both must be set together.
+	ReturnSailingID     *string `json:"return_sailing_id"`
+	ReturnDepartureDate *string `json:"return_departure_date"`
+}
+
+func ParsePassengers(raw json.RawMessage) ([]Passenger, error) {
+	out := []Passenger{}
+	if len(raw) == 0 {
+		return out, nil
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

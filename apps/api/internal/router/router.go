@@ -1,0 +1,69 @@
+package router
+
+import (
+	"net/http"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"nyx-project/api/internal/config"
+	"nyx-project/api/internal/handler"
+	"nyx-project/api/internal/middleware"
+	"nyx-project/api/internal/repository"
+	"nyx-project/api/internal/service"
+)
+
+func New(cfg *config.Config, db *pgxpool.Pool) http.Handler {
+	mux := http.NewServeMux()
+
+	profRepo := repository.NewProfileRepository(db)
+	profSvc := service.NewProfileService(profRepo)
+	storageSvc := service.NewStorageService(cfg.SupabaseURL, cfg.SupabaseServiceKey, cfg.SupabaseAvatarBucket)
+	profHandler := handler.NewProfileHandler(profSvc, storageSvc)
+
+	tripRepo := repository.NewTripRepository(db)
+	tripSvc := service.NewTripService(tripRepo)
+	tripHandler := handler.NewTripHandler(tripSvc)
+
+	pointsRepo := repository.NewPointsRepository(db)
+	pointsSvc := service.NewPointsService(pointsRepo)
+	pointsHandler := handler.NewPointsHandler(pointsSvc)
+
+	promoRepo := repository.NewPromotionRepository(db)
+	promoSvc := service.NewPromotionService(db, promoRepo, pointsRepo)
+	promoHandler := handler.NewPromotionHandler(promoSvc)
+
+	bookingRepo := repository.NewBookingRepository(db)
+	bookingSvc := service.NewBookingService(db, bookingRepo, tripRepo, promoRepo, pointsRepo)
+	bookingHandler := handler.NewBookingHandler(bookingSvc)
+
+	authMW := middleware.SupabaseJWT(cfg.SupabaseJWTSecret, cfg.SupabaseURL)
+
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if err := db.Ping(r.Context()); err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"status":"db_down"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"ok","db":"connected"}`))
+	})
+
+	mux.Handle("GET /api/v1/profile", authMW(http.HandlerFunc(profHandler.GetMyProfile)))
+	mux.Handle("PUT /api/v1/profile", authMW(http.HandlerFunc(profHandler.UpdateMyProfile)))
+	mux.Handle("POST /api/v1/profile/avatar", authMW(http.HandlerFunc(profHandler.UploadAvatar)))
+
+	mux.Handle("GET /api/v1/trips/routes", authMW(http.HandlerFunc(tripHandler.ListRoutes)))
+
+	mux.Handle("GET /api/v1/promotions", authMW(http.HandlerFunc(promoHandler.ListPromotions)))
+	mux.Handle("POST /api/v1/promotions/{id}/redeem", authMW(http.HandlerFunc(promoHandler.Redeem)))
+	mux.Handle("GET /api/v1/redemptions/me", authMW(http.HandlerFunc(promoHandler.ListMyRedemptions)))
+
+	mux.Handle("GET /api/v1/points/me", authMW(http.HandlerFunc(pointsHandler.GetMyPoints)))
+
+	mux.Handle("POST /api/v1/bookings/hold", authMW(http.HandlerFunc(bookingHandler.Hold)))
+	mux.Handle("GET /api/v1/bookings/me", authMW(http.HandlerFunc(bookingHandler.ListMine)))
+	mux.Handle("GET /api/v1/bookings/{id}", authMW(http.HandlerFunc(bookingHandler.GetOne)))
+	mux.Handle("POST /api/v1/bookings/{id}/pay", authMW(http.HandlerFunc(bookingHandler.Pay)))
+	mux.Handle("POST /api/v1/bookings/{id}/cancel", authMW(http.HandlerFunc(bookingHandler.Cancel)))
+
+	return middleware.CORS(mux)
+}
