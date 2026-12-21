@@ -1,12 +1,12 @@
 import React from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../../lib/auth';
 import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
-import { FadeSlideIn, HeaderBackButton } from '../../components/app-ui';
+import { FadeSlideIn, HeaderBackButton, SketchSpinner } from '../../components/app-ui';
 
 interface InfoBlock {
   heading?: string;
@@ -138,7 +138,7 @@ export default function InfoScreen() {
   if (!ready || !session) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color={Colors.primary} />
+        <SketchSpinner size={36} color={Colors.primary} />
       </View>
     );
   }

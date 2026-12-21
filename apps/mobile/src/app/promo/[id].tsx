@@ -10,6 +10,7 @@ import {
   FadeSlideIn,
   HeaderBackButton,
   showPopup,
+  SketchSpinner,
 } from '../../components/app-ui';
 import {
   PromotionService,
@@ -97,7 +98,7 @@ export default function PromoDetailScreen() {
   if (!ready || !session || loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color={Colors.primary} />
+        <SketchSpinner size={36} color={Colors.primary} />
       </View>
     );
   }

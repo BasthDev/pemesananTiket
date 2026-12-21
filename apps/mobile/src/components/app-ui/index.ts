@@ -26,3 +26,4 @@ export {
 export { default as ETicketModal } from '../ETicketModal';
 export { default as SchedulePickerModal } from '../SchedulePickerModal';
 export { default as PopupHost, showPopup, type PopupType } from '../Popup';
+export { SketchSpinner } from '../LoadingIndicator';

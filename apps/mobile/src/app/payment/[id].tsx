@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,6 +20,7 @@ import {
   MorphingLoadingButton,
   SectionTitle,
   showPopup,
+  SketchSpinner,
   type MorphButtonState,
 } from '../../components/app-ui';
 import { BookingService, type Booking } from '../../services/booking.service';
@@ -193,7 +193,7 @@ export default function PaymentScreen() {
   if (!ready || !session || loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color={Colors.primary} />
+        <SketchSpinner size={36} color={Colors.primary} />
       </View>
     );
   }

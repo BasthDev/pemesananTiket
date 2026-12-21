@@ -62,27 +62,36 @@ export default function BookingCard({
   const meta = BOOKING_STATUS_META[displayStatus];
   const isHeld = displayStatus === 'held';
 
+  const bookingCode = b.id.slice(0, 8).toUpperCase();
+  const tripLabel = b.trip_type === 'roundtrip' ? ' • PP' : '';
+
   return (
     <Pressable style={styles.card} onPress={onPress} disabled={!onPress}>
-      <View style={styles.cardTop}>
-        <View style={styles.cardIcon}>
-          <Ionicons name="boat-outline" size={18} color={Colors.primary} />
-        </View>
-        <View style={styles.cardInfo}>
-          <Text style={styles.cardRoute} numberOfLines={1}>
-            {routeName ?? b.route_id}
-          </Text>
-          <Text style={styles.cardMeta} numberOfLines={1}>
-            {formatBookingDate(b.departure_date)} • {b.class} • {b.qty} penumpang
-            {b.trip_type === 'roundtrip' ? ' • PP' : ''}
-          </Text>
-        </View>
+      <View style={styles.metaBar}>
+        <Text style={styles.bookingCode}>#{bookingCode}</Text>
         <View style={[styles.badge, { backgroundColor: meta.bg }]}>
           <Text style={[styles.badgeText, { color: meta.color }]}>
             {isHeld ? `Bayar • ${formatTimeLeft(b.payment_expires_at, currentNow)}` : meta.label}
           </Text>
         </View>
       </View>
+
+      <View style={styles.cardMain}>
+        <View style={styles.cardIcon}>
+          <Ionicons name="boat-outline" size={18} color={Colors.primary} />
+        </View>
+        <View style={styles.cardInfo}>
+          <Text style={styles.cardRoute}>{routeName ?? b.route_id}</Text>
+          <Text style={styles.cardMeta}>
+            {formatBookingDate(b.departure_date)}
+            {tripLabel}
+          </Text>
+          <Text style={styles.cardMeta}>
+            {b.class} • {b.qty} orang
+          </Text>
+        </View>
+      </View>
+
       <View style={styles.cardBottom}>
         <View style={styles.cardBottomInfo}>
           <Text style={styles.cardTotal}>
@@ -110,9 +119,22 @@ const styles = StyleSheet.create({
     borderColor: Colors.borderCard,
     padding: 16,
   },
-  cardTop: {
+  metaBar: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+    gap: 8,
+  },
+  bookingCode: {
+    fontSize: FontSize.xs,
+    fontWeight: FontWeight.medium,
+    color: Colors.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  cardMain: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: 12,
   },
   cardIcon: {
@@ -125,16 +147,19 @@ const styles = StyleSheet.create({
   },
   cardInfo: {
     flex: 1,
+    gap: 2,
   },
   cardRoute: {
     fontSize: FontSize.lg,
+    lineHeight: 20,
     fontWeight: FontWeight.semibold,
     color: Colors.darkNavy,
+    marginBottom: 2,
   },
   cardMeta: {
     fontSize: FontSize.sm,
+    lineHeight: 17,
     color: Colors.textSecondary,
-    marginTop: 2,
   },
   badge: {
     paddingHorizontal: 10,
@@ -162,6 +187,7 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xl,
     fontWeight: FontWeight.semibold,
     color: Colors.primary,
+    fontVariant: ['tabular-nums'],
   },
   cardPoints: {
     fontSize: FontSize.sm,

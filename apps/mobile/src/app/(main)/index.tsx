@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -17,6 +16,7 @@ import {
   BannerCard,
   ConfirmDialog,
   showPopup,
+  SketchSpinner,
   SnapCardSlider,
 } from '../../components/app-ui';
 import { PromotionService, type Promo } from '../../services/promotion.service';
@@ -108,7 +108,7 @@ export default function HomeScreen() {
   if (!ready || !session) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color={Colors.primary} />
+        <SketchSpinner size={36} color={Colors.primary} />
       </View>
     );
   }

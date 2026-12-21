@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -12,7 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius } from '../../lib/theme';
-import { BookingCard, FadeSlideIn } from '../../components/app-ui';
+import { BookingCard, FadeSlideIn, SketchSpinner } from '../../components/app-ui';
 import { BookingService, type Booking } from '../../services/booking.service';
 import { TripService } from '../../services/trip.service';
 
@@ -99,7 +98,9 @@ export default function RiwayatScreen() {
         }
       >
         {bookings === null ? (
-          <ActivityIndicator size="large" color={Colors.primary} style={styles.loader} />
+          <View style={styles.loader}>
+            <SketchSpinner size={36} color={Colors.primary} />
+          </View>
         ) : bookings.length === 0 ? (
           <FadeSlideIn beginY={14} active={isFocused} style={styles.emptyWrap}>
             <View style={styles.empty}>
@@ -143,7 +144,9 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   loader: {
-    marginTop: 60,
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyWrap: {
     flexGrow: 1,
