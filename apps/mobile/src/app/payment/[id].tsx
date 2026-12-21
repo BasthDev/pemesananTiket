@@ -13,7 +13,6 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../../lib/auth';
 import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
-import { markBookingFormReset } from '../../lib/bookingFormReset';
 import { formatIDR } from '../../lib/trips';
 import {
   FadeSlideIn,
@@ -159,7 +158,7 @@ export default function PaymentScreen() {
   const selected = METHOD_GROUPS.flatMap((g) => g.methods).find(
     (m) => m.id === methodId,
   );
-  const expired = booking ? isHoldExpired(booking) : false;
+  const expired = booking ? isHoldExpired(booking, now) : false;
   const canPay =
     !!booking && booking.status === 'held' && !expired && !!methodId && payState === 'idle';
 
@@ -172,7 +171,6 @@ export default function PaymentScreen() {
       await BookingService.pay(booking.id);
       if (!isMountedRef.current) return;
       setPayState('success');
-      markBookingFormReset();
       await waitMs(950);
       if (!isMountedRef.current) return;
       showPopup({
@@ -245,7 +243,7 @@ export default function PaymentScreen() {
                 <Text style={[styles.badgeText, expired && styles.badgeTextWarn]}>
                   {expired
                     ? 'Waktu Habis'
-                    : `Sisa ${formatTimeLeft(booking.payment_expires_at, now)} mnt`}
+                    : `Sisa ${formatTimeLeft(booking.payment_expires_at, now)}`}
                 </Text>
               </View>
             </View>

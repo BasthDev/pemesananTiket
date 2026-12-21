@@ -1,4 +1,5 @@
 import { apiRequest } from '../lib/apiClient';
+import { TripService } from './trip.service';
 
 export interface PassengerPayload {
   title: string;
@@ -42,17 +43,28 @@ export interface HoldBookingPayload {
 }
 
 export const BookingService = {
-  hold: (payload: HoldBookingPayload) =>
-    apiRequest<Booking>('/bookings/hold', {
+  async hold(payload: HoldBookingPayload) {
+    const booking = await apiRequest<Booking>('/bookings/hold', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
+    });
+    // Remaining seat capacity changed immediately on hold
+    TripService.invalidate();
+    return booking;
+  },
 
-  pay: (id: string) =>
-    apiRequest<Booking>(`/bookings/${id}/pay`, { method: 'POST' }),
+  async pay(id: string) {
+    const booking = await apiRequest<Booking>(`/bookings/${id}/pay`, { method: 'POST' });
+    TripService.invalidate();
+    return booking;
+  },
 
-  cancel: (id: string) =>
-    apiRequest<Booking>(`/bookings/${id}/cancel`, { method: 'POST' }),
+  async cancel(id: string) {
+    const booking = await apiRequest<Booking>(`/bookings/${id}/cancel`, { method: 'POST' });
+    // Seats were restored atomically on cancel
+    TripService.invalidate();
+    return booking;
+  },
 
   get: (id: string) => apiRequest<Booking>(`/bookings/${id}`),
 

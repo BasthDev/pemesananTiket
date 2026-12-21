@@ -11,6 +11,7 @@ interface Props {
   date: Date | null;
   schedules: SailingSlot[];
   cabinClass: string;
+  minQty?: number;
   selectedId: string | null;
   onSelect: (s: SailingSlot) => void;
   onClose: () => void;
@@ -38,10 +39,15 @@ function nowMinutes(): number {
   return n.getHours() * 60 + n.getMinutes();
 }
 
-export function scheduleUnavailable(s: SailingSlot, date: Date | null, cabinClass: string): boolean {
+export function scheduleUnavailable(
+  s: SailingSlot,
+  date: Date | null,
+  cabinClass: string,
+  minQty = 1,
+): boolean {
   if (isToday(date) && departMinutes(s.depart) <= nowMinutes()) return true;
   const avail = s.available?.[cabinClass];
-  if (avail !== undefined && avail !== null && avail <= 0) return true;
+  if (avail !== undefined && avail !== null && avail < minQty) return true;
   return false;
 }
 
@@ -56,6 +62,7 @@ export default function SchedulePickerModal({
   date,
   schedules,
   cabinClass,
+  minQty = 1,
   selectedId,
   onSelect,
   onClose,
@@ -120,7 +127,7 @@ export default function SchedulePickerModal({
                 <Text style={styles.emptyTitle}>Tidak ada jadwal</Text>
                 <Text style={styles.emptySub}>Pilih tanggal keberangkatan lain</Text>
               </View>
-            ) : schedules.every((s) => scheduleUnavailable(s, date, cabinClass)) ? (
+            ) : schedules.every((s) => scheduleUnavailable(s, date, cabinClass, minQty)) ? (
               <View style={styles.emptyWrap}>
                 <Text style={styles.emptyTitle}>Semua jadwal tidak tersedia</Text>
                 <Text style={styles.emptySub}>
@@ -129,7 +136,10 @@ export default function SchedulePickerModal({
               </View>
             ) : (
               schedules.map((s, i) => {
-                const disabled = scheduleUnavailable(s, date, cabinClass);
+                const disabled = scheduleUnavailable(s, date, cabinClass, minQty);
+                const availCount = s.available?.[cabinClass];
+                const totalCap = s.capacity_total?.[cabinClass];
+                const departed = isToday(date) && departMinutes(s.depart) <= nowMinutes();
                 const active = selectedId === s.id;
                 const price = s.class_prices?.[cabinClass] || s.price;
                 return (
@@ -158,10 +168,17 @@ export default function SchedulePickerModal({
                       </Text>
                       <Text style={styles.duration}>{s.duration}</Text>
                       {disabled ? (
-                        <Text style={styles.unavail}>Tidak tersedia</Text>
+                        <Text style={styles.unavail}>
+                          {departed
+                            ? 'Sudah berangkat'
+                            : availCount !== undefined && availCount > 0
+                              ? `Sisa ${availCount} kursi (kurang)`
+                              : 'Penuh'}
+                        </Text>
                       ) : (
                         <Text style={styles.avail}>
-                          Sisa {s.available?.[cabinClass] ?? '-'} kelas {cabinClass}
+                          Sisa {availCount ?? '-'}
+                          {totalCap ? ` / ${totalCap}` : ''} kelas {cabinClass}
                         </Text>
                       )}
                     </View>

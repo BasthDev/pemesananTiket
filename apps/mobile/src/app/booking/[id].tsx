@@ -20,6 +20,7 @@ import {
   ConfirmDialog,
   ETicketModal,
   FadeSlideIn,
+  formatTimeLeft,
   HeaderBackButton,
   isHoldExpired,
   SectionTitle,
@@ -60,6 +61,7 @@ export default function BookingDetailScreen() {
   const [acting, setActing] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [showETicket, setShowETicket] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
 
   useHeader({
     title: 'Detail Tiket',
@@ -100,8 +102,15 @@ export default function BookingDetailScreen() {
   const retSailing = booking?.return_sailing_id
     ? allSchedules.find((s) => s.id === booking.return_sailing_id) ?? null
     : null;
-  const meta = booking ? BOOKING_STATUS_META[bookingDisplayStatus(booking)] : null;
-  const holdExpired = booking ? isHoldExpired(booking) : false;
+  useEffect(() => {
+    if (!booking || booking.status !== 'held') return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [booking]);
+
+  const displayStatus = booking ? bookingDisplayStatus(booking, now) : null;
+  const meta = displayStatus ? BOOKING_STATUS_META[displayStatus] : null;
+  const holdExpired = booking ? isHoldExpired(booking, now) : false;
 
   const handlePay = () => {
     if (!booking || acting) return;
@@ -152,7 +161,11 @@ export default function BookingDetailScreen() {
         <FadeSlideIn beginY={14}>
           <View style={styles.statusCard}>
             <View style={[styles.badge, { backgroundColor: meta.bg }]}>
-              <Text style={[styles.badgeText, { color: meta.color }]}>{meta.label}</Text>
+              <Text style={[styles.badgeText, { color: meta.color }]}>
+                {displayStatus === 'held'
+                  ? `Menunggu Bayar • Sisa Waktu ${formatTimeLeft(booking.payment_expires_at, now)}`
+                  : meta.label}
+              </Text>
             </View>
             <Text style={styles.routeTitle}>
               {route ? `${route.from} → ${route.to}` : booking.route_id}
@@ -253,12 +266,20 @@ export default function BookingDetailScreen() {
               <Text style={styles.infoValue}>{formatDateTime(booking.created_at)}</Text>
             </View>
             {booking.status === 'held' ? (
-              <View style={styles.infoRow}>
-                <Text style={styles.infoLabel}>Bayar sebelum</Text>
-                <Text style={[styles.infoValue, styles.infoWarn]}>
-                  {formatDateTime(booking.payment_expires_at)}
-                </Text>
-              </View>
+              <>
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Sisa waktu</Text>
+                  <Text style={[styles.infoValue, styles.infoWarn, styles.tabular]}>
+                    {holdExpired ? 'Waktu habis' : formatTimeLeft(booking.payment_expires_at, now)}
+                  </Text>
+                </View>
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Bayar sebelum</Text>
+                  <Text style={[styles.infoValue, styles.infoWarn]}>
+                    {formatDateTime(booking.payment_expires_at)}
+                  </Text>
+                </View>
+              </>
             ) : null}
             {booking.paid_at ? (
               <View style={styles.infoRow}>
@@ -380,6 +401,7 @@ const styles = StyleSheet.create({
   badgeText: {
     fontSize: FontSize.sm,
     fontWeight: FontWeight.semibold,
+    fontVariant: ['tabular-nums'],
   },
   routeTitle: {
     fontSize: FontSize.xxxl,
@@ -454,6 +476,9 @@ const styles = StyleSheet.create({
   },
   infoWarn: {
     color: Colors.warning,
+  },
+  tabular: {
+    fontVariant: ['tabular-nums'],
   },
   infoTotalLabel: {
     fontSize: FontSize.lg,

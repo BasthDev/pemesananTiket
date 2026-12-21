@@ -1,5 +1,12 @@
-import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useIsFocused } from 'expo-router';
@@ -17,34 +24,79 @@ export default function RiwayatScreen() {
 
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [routeNames, setRouteNames] = useState<Record<string, string>>({});
+  const [refreshing, setRefreshing] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const isFocused = useIsFocused();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (forceRoutes = false) => {
     try {
       const [res, routes] = await Promise.all([
         BookingService.listMine(),
-        TripService.getRoutes().catch(() => []),
+        TripService.getRoutes({ force: forceRoutes }).catch(() => []),
       ]);
       setBookings(res.bookings);
       setRouteNames(
         Object.fromEntries(routes.map((r) => [r.id, `${r.from} → ${r.to}`])),
       );
     } catch {
-      setBookings([]);
+      setBookings((prev) => prev ?? []);
     }
   }, []);
 
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await load(true);
+      setNow(Date.now());
+    } finally {
+      setRefreshing(false);
+    }
+  }, [load]);
+
   useFocusEffect(
     useCallback(() => {
-      void load();
+      setNow(Date.now());
+      void load(false);
     }, [load]),
   );
+
+  // Tick every second when any booking is 'held' so the countdown timer is live
+  // and immediately flips to 'Kedaluwarsa' when the 10-minute window ends.
+  useEffect(() => {
+    if (!isFocused) return;
+    const hasHeld = bookings?.some(
+      (b) => b.status === 'held' && new Date(b.payment_expires_at).getTime() > Date.now(),
+    );
+    if (!hasHeld) return;
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      const justExpired = bookings?.some(
+        (b) =>
+          b.status === 'held' &&
+          new Date(b.payment_expires_at).getTime() <= current,
+      );
+      if (justExpired) {
+        TripService.invalidate();
+        void load(true);
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isFocused, bookings, load]);
 
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.flex}>
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[Colors.primary]}
+            tintColor={Colors.primary}
+          />
+        }
       >
         {bookings === null ? (
           <ActivityIndicator size="large" color={Colors.primary} style={styles.loader} />
@@ -65,6 +117,7 @@ export default function RiwayatScreen() {
             <FadeSlideIn key={b.id} beginY={14} active={isFocused} delay={Math.min(i, 6) * 60}>
               <BookingCard
                 booking={b}
+                now={now}
                 routeName={routeNames[b.route_id]}
                 onPress={() =>
                   router.push({ pathname: '/booking/[id]', params: { id: b.id } })

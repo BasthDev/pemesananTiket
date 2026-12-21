@@ -264,16 +264,23 @@ export default function PesanScreen() {
     } catch {}
   }, []);
 
+  const refreshRoutes = useCallback(async (force = false) => {
+    try {
+      const r = await TripService.getRoutes({ force });
+      setRoutes(r);
+      const all = r.flatMap((rt) => rt.schedules);
+      setDepSchedule((cur) => (cur ? all.find((s) => s.id === cur.id) ?? null : null));
+      setRetSchedule((cur) => (cur ? all.find((s) => s.id === cur.id) ?? null : null));
+    } catch {
+      // keep last known routes on transient failure
+    } finally {
+      setRoutesLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    TripService.getRoutes()
-      .then((r) => {
-        if (!cancelled) setRoutes(r);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setRoutesLoading(false);
-      });
+    void refreshRoutes(false);
     void Promise.resolve().then(refreshRedemptions);
     PromotionService.list()
       .then((list: Promo[]) => {
@@ -284,7 +291,7 @@ export default function PesanScreen() {
     return () => {
       cancelled = true;
     };
-  }, [refreshRedemptions]);
+  }, [refreshRoutes, refreshRedemptions]);
 
   const routeOptions: PickerOption[] = useMemo(
     () =>
@@ -364,8 +371,12 @@ export default function PesanScreen() {
   useFocusEffect(
     useCallback(() => {
       void refreshRedemptions();
-      if (consumeBookingFormReset()) resetBooking();
-    }, [resetBooking, refreshRedemptions]),
+      if (consumeBookingFormReset()) {
+        resetBooking();
+      }
+      // Always refresh remaining seat counts when returning to Pesan screen
+      void refreshRoutes(true);
+    }, [resetBooking, refreshRedemptions, refreshRoutes]),
   );
 
   const isPassengerComplete = (p: Passenger) =>
@@ -432,8 +443,17 @@ export default function PesanScreen() {
           : {}),
       });
       void refreshRedemptions();
+      resetBooking();
+      void refreshRoutes(true);
+      showPopup({
+        type: 'info',
+        title: 'Pemesanan tersimpan',
+        message: 'Lanjutkan pembayaran atau cek tab Riwayat (batas 10 menit)',
+      });
       router.push({ pathname: '/payment/[id]', params: { id: held.id } });
     } catch (e) {
+      // Refresh seat counts immediately on hold failure (e.g. sold out race)
+      void refreshRoutes(true);
       showPopup({
         type: 'error',
         title: 'Pemesanan Gagal',
@@ -828,6 +848,7 @@ export default function PesanScreen() {
         date={depDate}
         schedules={depSchedules}
         cabinClass={cabinClass}
+        minQty={Math.max(totalPax, 1)}
         selectedId={depSchedule?.id ?? null}
         onSelect={setDepSchedule}
         onClose={() => setSchedPicker(null)}
@@ -838,6 +859,7 @@ export default function PesanScreen() {
         date={retDate}
         schedules={retSchedules}
         cabinClass={cabinClass}
+        minQty={Math.max(totalPax, 1)}
         selectedId={retSchedule?.id ?? null}
         onSelect={setRetSchedule}
         onClose={() => setSchedPicker(null)}

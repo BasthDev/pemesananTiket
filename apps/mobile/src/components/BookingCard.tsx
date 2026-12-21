@@ -32,19 +32,35 @@ interface Props {
   onPress?: () => void;
 }
 
-export function isHoldExpired(b: Booking): boolean {
+export function formatTimeLeft(iso: string, now = Date.now()): string {
+  const diff = new Date(iso).getTime() - now;
+  if (diff <= 0) return 'Waktu habis';
+  const mins = Math.floor(diff / 60000);
+  const secs = Math.floor((diff % 60000) / 1000);
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+export function isHoldExpired(b: Booking, now = Date.now()): boolean {
   return (
     b.status === 'held' &&
-    new Date(b.payment_expires_at).getTime() < Date.now()
+    new Date(b.payment_expires_at).getTime() <= now
   );
 }
 
-export function bookingDisplayStatus(b: Booking): Booking['status'] {
-  return isHoldExpired(b) ? 'expired' : b.status;
+export function bookingDisplayStatus(b: Booking, now = Date.now()): Booking['status'] {
+  return isHoldExpired(b, now) ? 'expired' : b.status;
 }
 
-export default function BookingCard({ booking: b, routeName, onPress }: Props) {
-  const meta = BOOKING_STATUS_META[bookingDisplayStatus(b)];
+export default function BookingCard({
+  booking: b,
+  routeName,
+  now,
+  onPress,
+}: Props & { now?: number }) {
+  const currentNow = now ?? Date.now();
+  const displayStatus = bookingDisplayStatus(b, currentNow);
+  const meta = BOOKING_STATUS_META[displayStatus];
+  const isHeld = displayStatus === 'held';
 
   return (
     <Pressable style={styles.card} onPress={onPress} disabled={!onPress}>
@@ -62,7 +78,9 @@ export default function BookingCard({ booking: b, routeName, onPress }: Props) {
           </Text>
         </View>
         <View style={[styles.badge, { backgroundColor: meta.bg }]}>
-          <Text style={[styles.badgeText, { color: meta.color }]}>{meta.label}</Text>
+          <Text style={[styles.badgeText, { color: meta.color }]}>
+            {isHeld ? `Bayar • ${formatTimeLeft(b.payment_expires_at, currentNow)}` : meta.label}
+          </Text>
         </View>
       </View>
       <View style={styles.cardBottom}>
@@ -126,6 +144,7 @@ const styles = StyleSheet.create({
   badgeText: {
     fontSize: FontSize.xs,
     fontWeight: FontWeight.semibold,
+    fontVariant: ['tabular-nums'],
   },
   cardBottom: {
     flexDirection: 'row',
