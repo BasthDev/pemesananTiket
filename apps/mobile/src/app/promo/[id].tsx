@@ -1,0 +1,360 @@
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useAuth } from '../../lib/auth';
+import { useHeader } from '../../lib/header';
+import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
+import {
+  BannerCard,
+  FadeSlideIn,
+  HeaderBackButton,
+  showPopup,
+} from '../../components/app-ui';
+import {
+  PromotionService,
+  type Promo,
+} from '../../services/promotion.service';
+import { PointsService } from '../../services/points.service';
+
+const REDEEM_CLASSES = ['Ekonomi', 'Kabin', 'Suite'];
+
+export default function PromoDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { ready, session } = useAuth();
+  const [promo, setPromo] = useState<Promo | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [pointsBalance, setPointsBalance] = useState<number | null>(null);
+  const [redeemClass, setRedeemClass] = useState<string | null>(null);
+  const [redeeming, setRedeeming] = useState(false);
+
+  useHeader({
+    title: 'Detail Promo',
+    subtitle: promo?.tag ?? '',
+    leading: <HeaderBackButton />,
+  });
+
+  useEffect(() => {
+    if (ready && !session) {
+      router.replace('/auth');
+    }
+  }, [ready, session]);
+
+  useEffect(() => {
+    if (!ready || !session || !id) return;
+    let cancelled = false;
+    PromotionService.getById(id)
+      .then((p) => {
+        if (cancelled) return;
+        setPromo(p);
+        const first = REDEEM_CLASSES.find((c) => p?.point_costs?.[c]);
+        setRedeemClass(first ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setPromo(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    PointsService.getMyPoints()
+      .then((p) => {
+        if (!cancelled) setPointsBalance(p.balance);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, session, id]);
+
+  const redeemCosts = promo
+    ? REDEEM_CLASSES.filter((c) => (promo.point_costs?.[c] ?? 0) > 0)
+    : [];
+  const redeemCost = promo && redeemClass ? promo.point_costs[redeemClass] : 0;
+
+  const handleRedeem = async () => {
+    if (!promo || !redeemClass || redeemCost <= 0 || redeeming) return;
+    setRedeeming(true);
+    try {
+      await PromotionService.redeem(promo.id, redeemClass);
+      const myPoints = await PointsService.getMyPoints();
+      setPointsBalance(myPoints.balance);
+      showPopup({
+        type: 'success',
+        title: 'Voucher Diterbitkan',
+        message: `Tiket ${redeemClass} gratis berlaku 24 jam. Gunakan saat memesan tiket di tab Pesan.`,
+      });
+    } catch (e) {
+      showPopup({
+        type: 'error',
+        title: 'Tukar Poin Gagal',
+        message: e instanceof Error ? e.message : 'Coba beberapa saat lagi.',
+      });
+    } finally {
+      setRedeeming(false);
+    }
+  };
+
+  if (!ready || !session || loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color={Colors.primary} />
+      </View>
+    );
+  }
+
+  return (
+    <LinearGradient colors={Colors.bgGradient} style={styles.flex}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+      >
+        {promo ? (
+          <>
+            <FadeSlideIn beginY={14}>
+              <View style={styles.heroText}>
+                <View style={styles.tag}>
+                  <Text style={styles.tagText}>{promo.tag}</Text>
+                </View>
+                <Text style={styles.promoTitle}>{promo.title}</Text>
+                <Text style={styles.promoSub}>{promo.sub}</Text>
+              </View>
+            </FadeSlideIn>
+
+            <FadeSlideIn beginY={14} delay={60}>
+              <View style={styles.heroBleed}>
+                <BannerCard
+                  tag={promo.tag}
+                  title={promo.title}
+                  sub={promo.sub}
+                  image={promo.image}
+                  height={220}
+                  rounded={false}
+                  bare
+                />
+              </View>
+            </FadeSlideIn>
+
+            {redeemCosts.length > 0 ? (
+              <FadeSlideIn beginY={14} delay={80}>
+                <Text style={styles.sectionTitle}>Tukar dengan Poin</Text>
+                <View style={styles.card}>
+                  <Text style={styles.redeemHint}>
+                    Tukar poin untuk 1 tiket gratis. Berlaku 24 jam sejak ditukar.
+                    {pointsBalance !== null
+                      ? ` Saldo Anda: ${pointsBalance.toLocaleString('id-ID')} poin.`
+                      : ''}
+                  </Text>
+                  <View style={styles.classRow}>
+                    {redeemCosts.map((c) => {
+                      const cost = promo.point_costs[c];
+                      const active = redeemClass === c;
+                      const affordable = pointsBalance === null || pointsBalance >= cost;
+                      return (
+                        <Pressable
+                          key={c}
+                          onPress={() => affordable && setRedeemClass(c)}
+                          style={[
+                            styles.classChip,
+                            active && styles.classChipActive,
+                            !affordable && styles.classChipDisabled,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.classChipText,
+                              active && styles.classChipTextActive,
+                            ]}
+                          >
+                            {c}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.classChipCost,
+                              active && styles.classChipCostActive,
+                            ]}
+                          >
+                            {cost.toLocaleString('id-ID')} poin
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  <Pressable
+                    onPress={handleRedeem}
+                    disabled={
+                      redeeming ||
+                      !redeemClass ||
+                      (pointsBalance !== null && redeemCost > pointsBalance)
+                    }
+                    style={[
+                      styles.cta,
+                      (redeemClass === null ||
+                        (pointsBalance !== null && redeemCost > pointsBalance)) &&
+                        styles.ctaDisabled,
+                    ]}
+                  >
+                    {redeeming ? (
+                      <ActivityIndicator size="small" color={Colors.surfaceWhite} />
+                    ) : (
+                      <Text style={styles.ctaText}>
+                        Tukar {redeemCost > 0 ? `${redeemCost.toLocaleString('id-ID')} poin` : 'Poin'}
+                      </Text>
+                    )}
+                  </Pressable>
+                </View>
+              </FadeSlideIn>
+            ) : null}
+
+            <FadeSlideIn beginY={14} delay={120}>
+              <Text style={styles.sectionTitle}>Ketentuan</Text>
+              <View style={styles.card}>
+                <Text style={styles.detailText}>{promo.detail}</Text>
+              </View>
+            </FadeSlideIn>
+          </>
+        ) : (
+          <View style={styles.empty}>
+            <Text style={styles.emptyTitle}>Promo tidak ditemukan</Text>
+            <Text style={styles.emptyDesc}>Promo ini mungkin sudah berakhir atau tidak tersedia</Text>
+          </View>
+        )}
+      </ScrollView>
+    </LinearGradient>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.backgroundLight,
+  },
+  scroll: {
+    padding: 20,
+    paddingTop: 24,
+    paddingBottom: 40,
+    gap: 12,
+  },
+  heroBleed: {
+    marginHorizontal: -20,
+  },
+  heroText: {
+    gap: 8,
+  },
+  tag: {
+    alignSelf: 'flex-start',
+    backgroundColor: Colors.primary,
+    borderRadius: Radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  tagText: {
+    fontSize: FontSize.xs,
+    fontWeight: FontWeight.semibold,
+    color: Colors.surfaceWhite,
+  },
+  promoTitle: {
+    fontSize: FontSize.xxl,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  promoSub: {
+    fontSize: FontSize.md,
+    color: Colors.textSecondary,
+  },
+  sectionTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+    marginBottom: 8,
+  },
+  card: {
+    backgroundColor: Colors.surfaceWhite,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+    padding: Spacing.lg,
+  },
+  redeemHint: {
+    fontSize: FontSize.md,
+    lineHeight: 20,
+    color: Colors.textSecondary,
+    marginBottom: 12,
+  },
+  classRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+  },
+  classChip: {
+    flex: 1,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    borderRadius: Radius.md,
+    paddingVertical: 10,
+    gap: 2,
+  },
+  classChipActive: {
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primarySoft,
+  },
+  classChipDisabled: {
+    opacity: 0.45,
+  },
+  classChipText: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  classChipTextActive: {
+    color: Colors.primary,
+  },
+  classChipCost: {
+    fontSize: FontSize.xs,
+    color: Colors.textSecondary,
+  },
+  classChipCostActive: {
+    color: Colors.primary,
+    fontWeight: FontWeight.semibold,
+  },
+  cta: {
+    height: 52,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ctaDisabled: {
+    opacity: 0.5,
+  },
+  ctaText: {
+    color: Colors.surfaceWhite,
+    fontSize: FontSize.xl,
+    fontWeight: FontWeight.semibold,
+  },
+  detailText: {
+    fontSize: FontSize.lg,
+    lineHeight: 22,
+    color: Colors.textPrimary,
+  },
+  empty: {
+    alignItems: 'center',
+    paddingTop: 80,
+  },
+  emptyTitle: {
+    fontSize: FontSize.xxl,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+    marginBottom: 6,
+  },
+  emptyDesc: {
+    fontSize: FontSize.md,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+  },
+});

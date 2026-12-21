@@ -1,0 +1,69 @@
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
+import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { MD3LightTheme, PaperProvider } from 'react-native-paper';
+import { AuthProvider } from '../lib/auth';
+import { HeaderProvider } from '../lib/header';
+import PersistentHeader from '../components/PersistentHeader';
+import PopupHost from '../components/Popup';
+import { Colors } from '../lib/theme';
+
+const paperTheme = {
+  ...MD3LightTheme,
+  roundness: 12,
+  colors: {
+    ...MD3LightTheme.colors,
+    primary: Colors.primary,
+    onPrimary: Colors.surfaceWhite,
+    surface: Colors.surfaceWhite,
+    onSurface: Colors.darkNavy,
+    outline: Colors.borderLight,
+  },
+};
+
+export default function RootLayout() {
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <PaperProvider theme={paperTheme}>
+        <AuthProvider>
+          <HeaderProvider>
+            <StatusBar style="dark" />
+            <View style={styles.root}>
+              <PersistentHeader />
+              <View style={styles.stackWrap}>
+                <Stack
+                  screenOptions={{
+                    headerShown: false,
+                    animation: 'slide_from_right',
+                    contentStyle: { backgroundColor: Colors.backgroundLight },
+                  }}
+                >
+                  <Stack.Screen name="(main)" />
+                  <Stack.Screen name="auth" />
+                  <Stack.Screen name="verify-otp" />
+                  <Stack.Screen name="profile" />
+                  <Stack.Screen name="change-password" />
+                  <Stack.Screen name="promo/[id]" />
+                  <Stack.Screen name="booking/[id]" />
+                  <Stack.Screen name="info/[slug]" />
+                </Stack>
+              </View>
+            </View>
+            <PopupHost />
+          </HeaderProvider>
+        </AuthProvider>
+      </PaperProvider>
+    </GestureHandlerRootView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  stackWrap: {
+    flex: 1,
+  },
+});

@@ -1,0 +1,269 @@
+import React from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Colors, FontSize, FontWeight, Radius } from '../lib/theme';
+import { formatIDR } from '../lib/trips';
+import type { SailingSlot } from '../services/trip.service';
+
+interface Props {
+  visible: boolean;
+  title: string;
+  date: Date | null;
+  schedules: SailingSlot[];
+  cabinClass: string;
+  selectedId: string | null;
+  onSelect: (s: SailingSlot) => void;
+  onClose: () => void;
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+function isToday(d: Date | null): boolean {
+  if (!d) return false;
+  const n = new Date();
+  return (
+    d.getFullYear() === n.getFullYear() &&
+    d.getMonth() === n.getMonth() &&
+    d.getDate() === n.getDate()
+  );
+}
+
+function departMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+function nowMinutes(): number {
+  const n = new Date();
+  return n.getHours() * 60 + n.getMinutes();
+}
+
+export function scheduleUnavailable(s: SailingSlot, date: Date | null, cabinClass: string): boolean {
+  if (isToday(date) && departMinutes(s.depart) <= nowMinutes()) return true;
+  const avail = s.available?.[cabinClass];
+  if (avail !== undefined && avail !== null && avail <= 0) return true;
+  return false;
+}
+
+export function formatScheduleDate(d: Date | null): string {
+  if (!d) return '';
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+export default function SchedulePickerModal({
+  visible,
+  title,
+  date,
+  schedules,
+  cabinClass,
+  selectedId,
+  onSelect,
+  onClose,
+}: Props) {
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable style={styles.bg} onPress={onClose}>
+        <Pressable style={styles.card} onPress={(e) => e.stopPropagation()}>
+          <View style={styles.handle} />
+          <View style={styles.header}>
+            <View>
+              <Text style={styles.title}>{title}</Text>
+              {date ? <Text style={styles.subtitle}>{formatScheduleDate(date)}</Text> : null}
+            </View>
+            <Pressable onPress={onClose} hitSlop={14}>
+              <Ionicons name="close" size={22} color={Colors.textSecondary} />
+            </Pressable>
+          </View>
+
+          <ScrollView style={styles.list} showsVerticalScrollIndicator={false}>
+            {schedules.length === 0 ? (
+              <Text style={styles.empty}>Tidak ada jadwal untuk tanggal ini</Text>
+            ) : (
+              schedules.map((s, i) => {
+                const disabled = scheduleUnavailable(s, date, cabinClass);
+                const active = selectedId === s.id;
+                const price = s.class_prices?.[cabinClass] || s.price;
+                return (
+                  <Pressable
+                    key={`${s.id}-${i}`}
+                    disabled={disabled}
+                    onPress={() => {
+                      onSelect(s);
+                      onClose();
+                    }}
+                    style={[
+                      styles.row,
+                      i > 0 && styles.rowBorder,
+                      active && styles.rowActive,
+                      disabled && styles.rowDisabled,
+                    ]}
+                  >
+                    <View style={styles.timeCol}>
+                      <Text style={[styles.depart, disabled && styles.textDisabled]}>{s.depart}</Text>
+                      <Ionicons name="arrow-down" size={10} color={Colors.textSecondary} />
+                      <Text style={[styles.arrive, disabled && styles.textDisabled]}>{s.arrive}</Text>
+                    </View>
+                    <View style={styles.infoCol}>
+                      <Text style={[styles.carrier, disabled && styles.textDisabled]} numberOfLines={1}>
+                        {s.carrier}
+                      </Text>
+                      <Text style={styles.duration}>{s.duration}</Text>
+                      {disabled ? (
+                        <Text style={styles.unavail}>Tidak tersedia</Text>
+                      ) : (
+                        <Text style={styles.avail}>
+                          Sisa {s.available?.[cabinClass] ?? '-'} kelas {cabinClass}
+                        </Text>
+                      )}
+                    </View>
+                    <View style={styles.rightCol}>
+                      <Text style={[styles.price, disabled && styles.textDisabled]}>
+                        {formatIDR(price)}
+                      </Text>
+                      <View style={[styles.radio, active && styles.radioActive]}>
+                        {active ? (
+                          <Ionicons name="checkmark" size={12} color={Colors.surfaceWhite} />
+                        ) : null}
+                      </View>
+                    </View>
+                  </Pressable>
+                );
+              })
+            )}
+          </ScrollView>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  bg: {
+    flex: 1,
+    backgroundColor: Colors.scrim,
+    justifyContent: 'flex-end',
+  },
+  card: {
+    backgroundColor: Colors.surfaceWhite,
+    borderTopLeftRadius: Radius.xxl,
+    borderTopRightRadius: Radius.xxl,
+    padding: 20,
+    paddingBottom: 28,
+    maxHeight: '75%',
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Colors.borderLight,
+    marginBottom: 14,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 14,
+  },
+  title: {
+    fontSize: FontSize.xxxl,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  subtitle: {
+    fontSize: FontSize.md,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  list: {
+    flexGrow: 0,
+  },
+  empty: {
+    fontSize: FontSize.md,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    paddingVertical: 24,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+  },
+  rowBorder: {
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderLight,
+  },
+  rowActive: {
+    backgroundColor: Colors.primarySoft,
+    borderRadius: Radius.md,
+    paddingHorizontal: 8,
+    marginHorizontal: -8,
+  },
+  rowDisabled: {
+    opacity: 0.5,
+  },
+  timeCol: {
+    alignItems: 'center',
+    minWidth: 64,
+  },
+  depart: {
+    fontSize: FontSize.xl,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  arrive: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.primary,
+  },
+  infoCol: {
+    flex: 1,
+  },
+  carrier: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  duration: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  avail: {
+    fontSize: FontSize.xs,
+    color: Colors.textSecondary,
+    marginTop: 3,
+  },
+  unavail: {
+    fontSize: FontSize.xs,
+    color: Colors.error,
+    marginTop: 3,
+    fontWeight: FontWeight.semibold,
+  },
+  rightCol: {
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  price: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  textDisabled: {
+    color: Colors.textSecondary,
+  },
+  radio: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: Colors.borderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioActive: {
+    borderColor: Colors.primary,
+    backgroundColor: Colors.primary,
+  },
+});

@@ -1,0 +1,135 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+
+const SIDE_PADDING = 20;
+const CARD_GAP = 12;
+const NEXT_CARD_PEEK = 40;
+const ENTRANCE_DISTANCE = 90;
+const ENTRANCE_STAGGER = 90;
+const ENTRANCE_DURATION = 420;
+
+let hasAnimatedEntrance = false;
+
+function CardEntrance({
+  index,
+  animate,
+  children,
+}: {
+  index: number;
+  animate: boolean;
+  children: React.ReactNode;
+}) {
+  const [progress] = useState(() => new Animated.Value(animate ? 0 : 1));
+
+  useEffect(() => {
+    if (!animate) return;
+    Animated.timing(progress, {
+      toValue: 1,
+      duration: ENTRANCE_DURATION,
+      delay: index * ENTRANCE_STAGGER,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <Animated.View
+      style={{
+        opacity: progress,
+        transform: [
+          {
+            translateX: progress.interpolate({
+              inputRange: [0, 1],
+              outputRange: [ENTRANCE_DISTANCE, 0],
+            }),
+          },
+        ],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+interface Props<T> {
+  data: T[];
+  renderItem: (item: T, index: number) => React.ReactNode;
+  keyExtractor?: (item: T, index: number) => string;
+  /** When provided, replays the card entrance animation on every focus. */
+  active?: boolean;
+}
+
+export default function SnapCardSlider<T>({
+  data = [],
+  renderItem,
+  keyExtractor,
+  active,
+}: Props<T>) {
+  const { width } = useWindowDimensions();
+  const cardWidth = width - SIDE_PADDING * 2 - CARD_GAP - NEXT_CARD_PEEK;
+  const step = cardWidth + CARD_GAP;
+  const contentWidth =
+    SIDE_PADDING + data.length * cardWidth + (data.length - 1) * CARD_GAP + SIDE_PADDING;
+  const maxOffset = Math.max(0, contentWidth - width);
+  const snapOffsets = data.map((_, i) => Math.min(i * step, maxOffset));
+
+  const [animateEntrance] = useState(() => !hasAnimatedEntrance);
+  const [run, setRun] = useState(0);
+  const wasActive = useRef(active);
+
+  useEffect(() => {
+    hasAnimatedEntrance = true;
+  }, []);
+
+  useEffect(() => {
+    if (active !== undefined && active && wasActive.current === false) {
+      setRun((r) => r + 1);
+    }
+    wasActive.current = active;
+  }, [active]);
+
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      snapToOffsets={snapOffsets}
+      decelerationRate="fast"
+      nestedScrollEnabled
+      contentContainerStyle={styles.content}
+    >
+      {data.map((item, i) => (
+        <View
+          key={keyExtractor ? keyExtractor(item, i) : i}
+          style={[
+            styles.cardSlot,
+            { width: cardWidth },
+            i < data.length - 1 && { marginRight: CARD_GAP },
+          ]}
+        >
+          <CardEntrance
+            key={`${i}-${run}`}
+            index={i}
+            animate={animateEntrance || run > 0}
+          >
+            {renderItem(item, i)}
+          </CardEntrance>
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: {
+    paddingHorizontal: SIDE_PADDING,
+  },
+  cardSlot: {},
+});

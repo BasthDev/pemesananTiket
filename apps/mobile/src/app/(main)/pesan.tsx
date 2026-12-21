@@ -1,0 +1,1061 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
+import { router, useIsFocused } from 'expo-router';
+import { useHeader } from '../../lib/header';
+import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
+import {
+  ConfirmDialog,
+  CustomDatePicker,
+  FadeSlideIn,
+  PickerModal,
+  SectionTitle,
+  showPopup,
+  type PickerOption,
+} from '../../components/app-ui';
+import SchedulePickerModal from '../../components/SchedulePickerModal';
+import { formatIDR } from '../../lib/trips';
+import {
+  TripService,
+  type FerryRoute,
+  type SailingSlot,
+} from '../../services/trip.service';
+import { BookingService } from '../../services/booking.service';
+import {
+  PromotionService,
+  type Promo,
+  type PromoRedemption,
+} from '../../services/promotion.service';
+
+const CLASSES = ['Ekonomi', 'Kabin', 'Suite'];
+const TITLES = ['Tuan', 'Nyonya'] as const;
+const COUNTRIES = [
+  'Indonesia',
+  'Malaysia',
+  'Singapura',
+  'Australia',
+  'Timor Leste',
+  'Papua Nugini',
+  'Filipina',
+  'Thailand',
+  'Vietnam',
+  'China',
+  'Jepang',
+  'Korea Selatan',
+  'India',
+  'Arab Saudi',
+  'Uni Emirat Arab',
+  'Amerika Serikat',
+  'Belanda',
+  'Lainnya',
+];
+
+type Title = (typeof TITLES)[number];
+type SchedulePickerTarget = 'dep' | 'ret';
+
+interface Passenger {
+  title: Title;
+  name: string;
+  nationality: string;
+  passport: string;
+}
+
+const newAdult = (): Passenger => ({
+  title: 'Tuan',
+  name: '',
+  nationality: 'Indonesia',
+  passport: '',
+});
+const newChild = (): Passenger => ({
+  title: 'Nyonya',
+  name: '',
+  nationality: 'Indonesia',
+  passport: '',
+});
+
+function Chip({
+  label,
+  sub,
+  active,
+  onPress,
+}: {
+  label: string;
+  sub?: string;
+  active: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable onPress={onPress} style={[styles.chip, active && styles.chipActive]}>
+      <Text style={[styles.chipLabel, active && styles.chipLabelActive]} numberOfLines={1}>
+        {label}
+      </Text>
+      {sub ? (
+        <Text style={[styles.chipSub, active && styles.chipSubActive]} numberOfLines={1}>
+          {sub}
+        </Text>
+      ) : null}
+    </Pressable>
+  );
+}
+
+function DropdownField({
+  label,
+  value,
+  onPress,
+}: {
+  label: string;
+  value: string;
+  onPress: () => void;
+}) {
+  return (
+    <View>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <Pressable onPress={onPress} style={styles.dropdown}>
+        <Text style={styles.dropdownValue} numberOfLines={1}>
+          {value}
+        </Text>
+        <Ionicons name="chevron-down" size={18} color={Colors.textSecondary} />
+      </Pressable>
+    </View>
+  );
+}
+
+function PassengerForm({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: Passenger;
+  onChange: (patch: Partial<Passenger>) => void;
+}) {
+  const [picker, setPicker] = useState<'title' | 'nationality' | null>(null);
+  const showPassport = value.nationality !== 'Indonesia';
+
+  const pickerConfig = {
+    title: {
+      title: 'Panggilan',
+      options: TITLES.map((t) => ({ id: t, label: t })),
+      selectedId: value.title,
+      onSelect: (o: PickerOption) => onChange({ title: o.id as Title }),
+      searchable: false,
+    },
+    nationality: {
+      title: 'Kewarganegaraan',
+      options: COUNTRIES.map((c) => ({ id: c, label: c })),
+      selectedId: value.nationality,
+      onSelect: (o: PickerOption) => onChange({ nationality: o.id }),
+      searchable: true,
+      searchPlaceholder: 'Cari negara',
+    },
+  } as const;
+
+  const active = picker ? pickerConfig[picker] : null;
+
+  return (
+    <View style={styles.paxCard}>
+      <View style={styles.paxHeader}>
+        <Ionicons name="person-outline" size={16} color={Colors.primary} />
+        <Text style={styles.paxTitle}>{label}</Text>
+      </View>
+
+      <DropdownField
+        label="Panggilan"
+        value={value.title}
+        onPress={() => setPicker('title')}
+      />
+      <DropdownField
+        label="Kewarganegaraan"
+        value={value.nationality}
+        onPress={() => setPicker('nationality')}
+      />
+
+      <Text style={styles.fieldLabel}>Nama Lengkap</Text>
+      <TextInput
+        style={styles.input}
+        value={value.name}
+        onChangeText={(name) => onChange({ name })}
+        placeholder="Nama sesuai identitas"
+        placeholderTextColor={Colors.textSecondary}
+      />
+
+      {showPassport ? (
+        <>
+          <Text style={styles.fieldLabel}>No. Passport</Text>
+          <TextInput
+            style={styles.input}
+            value={value.passport}
+            onChangeText={(passport) => onChange({ passport })}
+            placeholder="Nomor passport"
+            placeholderTextColor={Colors.textSecondary}
+            autoCapitalize="characters"
+          />
+        </>
+      ) : null}
+
+      {active ? (
+        <PickerModal
+          visible={picker !== null}
+          title={active.title}
+          options={active.options}
+          selectedId={active.selectedId}
+          onSelect={active.onSelect}
+          onClose={() => setPicker(null)}
+          searchPlaceholder={
+            'searchPlaceholder' in active ? active.searchPlaceholder : 'Cari'
+          }
+          searchable={active.searchable}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+export default function PesanScreen() {
+  useHeader({
+    title: 'Pesan Tiket',
+    subtitle: 'Pilih rute, jadwal, dan penumpang',
+  });
+
+  const [routeId, setRouteId] = useState<string | null>(null);
+  const [routePickerVisible, setRoutePickerVisible] = useState(false);
+  const [routes, setRoutes] = useState<FerryRoute[]>([]);
+  const [routesLoading, setRoutesLoading] = useState(true);
+  const [depDate, setDepDate] = useState<Date | null>(null);
+  const [retDate, setRetDate] = useState<Date | null>(null);
+  const [depSchedule, setDepSchedule] = useState<SailingSlot | null>(null);
+  const [retSchedule, setRetSchedule] = useState<SailingSlot | null>(null);
+  const [schedPicker, setSchedPicker] = useState<SchedulePickerTarget | null>(null);
+  const [adults, setAdults] = useState<Passenger[]>([newAdult()]);
+  const [kids, setKids] = useState<Passenger[]>([]);
+  const [cabinClass, setCabinClass] = useState(CLASSES[0]);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [promoTitles, setPromoTitles] = useState<Record<string, string>>({});
+  const [redemptions, setRedemptions] = useState<PromoRedemption[]>([]);
+  const [redemptionId, setRedemptionId] = useState<string | null>(null);
+  const [booking, setBooking] = useState(false);
+  const isFocused = useIsFocused();
+
+  const refreshRedemptions = useCallback(async () => {
+    try {
+      const res = await PromotionService.myRedemptions();
+      const now = Date.now();
+      setRedemptions(
+        res.redemptions.filter(
+          (r) =>
+            r.status === 'issued' &&
+            (!r.expires_at || new Date(r.expires_at).getTime() > now),
+        ),
+      );
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    TripService.getRoutes()
+      .then((r) => {
+        if (!cancelled) setRoutes(r);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setRoutesLoading(false);
+      });
+    void Promise.resolve().then(refreshRedemptions);
+    PromotionService.list()
+      .then((list: Promo[]) => {
+        if (cancelled) return;
+        setPromoTitles(Object.fromEntries(list.map((p) => [p.id, p.title])));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshRedemptions]);
+
+  const routeOptions: PickerOption[] = useMemo(
+    () =>
+      routes.map((r) => ({
+        id: r.id,
+        label: `${r.from} → ${r.to}`,
+        sub: r.schedules[0]
+          ? `Mulai ${formatIDR(r.schedules[0].price)} • ${r.schedules.length} jadwal`
+          : undefined,
+      })),
+    [routes],
+  );
+
+  const route: FerryRoute | null = routes.find((r) => r.id === routeId) ?? null;
+  const schedulesFor = useCallback(
+    (date: Date | null): SailingSlot[] => {
+      if (!route || !date) return [];
+      const dow = date.getDay();
+      return route.schedules.filter(
+        (s) =>
+          !s.days_of_week ||
+          s.days_of_week.length === 0 ||
+          s.days_of_week.includes(dow),
+      );
+    },
+    [route],
+  );
+  const depSchedules = schedulesFor(depDate);
+  const retSchedules = schedulesFor(retDate);
+  const totalPax = adults.length + kids.length;
+  const unitPrice = (s: SailingSlot | null) =>
+    s ? s.class_prices?.[cabinClass] || s.price : 0;
+  const legTotal = unitPrice(depSchedule) + (retDate ? unitPrice(retSchedule) : 0);
+  const total = legTotal * totalPax;
+  const isRoundtrip = retDate !== null;
+
+  const selectRoute = (option: PickerOption) => {
+    setRouteId(option.id);
+    setDepSchedule(null);
+    setRetSchedule(null);
+  };
+
+  const patchPassenger = (
+    kind: 'adult' | 'kid',
+    idx: number,
+    patch: Partial<Passenger>,
+  ) => {
+    const setter = kind === 'adult' ? setAdults : setKids;
+    setter((list) => list.map((p, i) => (i === idx ? { ...p, ...patch } : p)));
+  };
+
+  const canBook =
+    route !== null &&
+    depDate !== null &&
+    depSchedule !== null &&
+    (!retDate || retSchedule !== null);
+  const effectiveTotal = redemptionId ? 0 : total;
+
+  const resetBooking = () => {
+    setShowResetConfirm(false);
+    setRouteId(null);
+    setDepDate(null);
+    setRetDate(null);
+    setDepSchedule(null);
+    setRetSchedule(null);
+    setSchedPicker(null);
+    setAdults([newAdult()]);
+    setKids([]);
+    setCabinClass(CLASSES[0]);
+    setRedemptionId(null);
+  };
+
+  const isPassengerComplete = (p: Passenger) =>
+    p.name.trim().length > 0 &&
+    (p.nationality === 'Indonesia' || p.passport.trim().length > 0);
+
+  const toISODate = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate(),
+    ).padStart(2, '0')}`;
+
+  const formatDateLabel = (d: Date | null) =>
+    d
+      ? d.toLocaleDateString('id-ID', {
+          weekday: 'short',
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        })
+      : '-';
+
+  const handleBook = async () => {
+    if (!canBook || !route || !depSchedule || !depDate || booking) return;
+
+    const incomplete: string[] = [];
+    adults.forEach((p, i) => {
+      if (!isPassengerComplete(p)) incomplete.push(`Dewasa ${i + 1}`);
+    });
+    kids.forEach((p, i) => {
+      if (!isPassengerComplete(p)) incomplete.push(`Anak ${i + 1}`);
+    });
+
+    if (incomplete.length > 0) {
+      showPopup({
+        type: 'error',
+        title: 'Data Belum Lengkap',
+        message: `Lengkapi data untuk: ${incomplete.join(', ')}`,
+      });
+      return;
+    }
+
+    const passengers = [...adults, ...kids].map((p) => ({
+      title: p.title,
+      name: p.name.trim(),
+      nationality: p.nationality,
+      passport:
+        p.nationality === 'Indonesia' ? '' : p.passport.trim(),
+    }));
+
+    setBooking(true);
+    try {
+      const held = await BookingService.hold({
+        sailing_id: depSchedule.id,
+        departure_date: toISODate(depDate),
+        trip_type: isRoundtrip ? 'roundtrip' : 'oneway',
+        class: cabinClass,
+        passengers,
+        ...(redemptionId ? { redemption_id: redemptionId } : {}),
+        ...(retDate && retSchedule
+          ? {
+              return_sailing_id: retSchedule.id,
+              return_departure_date: toISODate(retDate),
+            }
+          : {}),
+      });
+      void refreshRedemptions();
+      router.push({ pathname: '/payment/[id]', params: { id: held.id } });
+    } catch (e) {
+      showPopup({
+        type: 'error',
+        title: 'Pemesanan Gagal',
+        message: e instanceof Error ? e.message : 'Coba beberapa saat lagi.',
+      });
+    } finally {
+      setBooking(false);
+    }
+  };
+
+  return (
+    <LinearGradient colors={Colors.bgGradient} style={styles.flex}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <FadeSlideIn beginY={14} active={isFocused}>
+            <SectionTitle>Rute</SectionTitle>
+            <Pressable
+              onPress={() => setRoutePickerVisible(true)}
+              style={styles.routeField}
+            >
+              <View style={styles.routeFieldIcon}>
+                <Ionicons name="boat-outline" size={18} color={Colors.primary} />
+              </View>
+              <View style={styles.routeFieldText}>
+                {route ? (
+                  <>
+                    <Text style={styles.routeFieldTitle} numberOfLines={1}>
+                      {route.from} → {route.to}
+                    </Text>
+                    <Text style={styles.routeFieldSub}>
+                      Mulai {formatIDR(route.schedules[0]?.price ?? 0)} per penumpang
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.routeFieldTitleMuted}>
+                      {routesLoading ? 'Memuat rute…' : 'Pilih rute keberangkatan'}
+                    </Text>
+                    <Text style={styles.routeFieldSub}>Dari pelabuhan asal ke tujuan</Text>
+                  </>
+                )}
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
+            </Pressable>
+          </FadeSlideIn>
+
+          <FadeSlideIn beginY={14} active={isFocused} delay={60}>
+            <SectionTitle>Tanggal</SectionTitle>
+            <CustomDatePicker
+              label="Tanggal Keberangkatan"
+              placeholder="Pilih tanggal berangkat"
+              value={depDate}
+              minDate={new Date()}
+              onChange={(d) => {
+                setDepDate(d);
+                setDepSchedule(null);
+                if (retDate && d > retDate) {
+                  setRetDate(null);
+                  setRetSchedule(null);
+                }
+              }}
+            />
+            <CustomDatePicker
+              label="Tanggal Kepulangan (opsional)"
+              placeholder="Pilih tanggal pulang"
+              value={retDate}
+              minDate={depDate ?? new Date()}
+              onChange={(d) => {
+                setRetDate(d);
+                setRetSchedule(null);
+              }}
+              onClear={
+                retDate
+                  ? () => {
+                      setRetDate(null);
+                      setRetSchedule(null);
+                    }
+                  : undefined
+              }
+            />
+          </FadeSlideIn>
+
+          <FadeSlideIn beginY={14} active={isFocused} delay={120}>
+            <SectionTitle>Jadwal Kapal</SectionTitle>
+            <DropdownField
+              label="Keberangkatan"
+              value={
+                depSchedule
+                  ? `${depSchedule.depart} – ${depSchedule.arrive} • ${depSchedule.carrier}`
+                  : depDate
+                    ? 'Pilih jam keberangkatan'
+                    : 'Pilih tanggal dulu'
+              }
+              onPress={() => depDate && setSchedPicker('dep')}
+            />
+            {retDate ? (
+              <View style={{ marginTop: 12 }}>
+                <DropdownField
+                  label="Kepulangan"
+                  value={
+                    retSchedule
+                      ? `${retSchedule.depart} – ${retSchedule.arrive} • ${retSchedule.carrier}`
+                      : 'Pilih jam kepulangan'
+                  }
+                  onPress={() => setSchedPicker('ret')}
+                />
+              </View>
+            ) : null}
+            {depDate && depSchedules.length === 0 ? (
+              <Text style={styles.scheduleEmpty}>
+                Tidak ada jadwal untuk tanggal ini
+              </Text>
+            ) : null}
+            {retDate && retSchedules.length === 0 ? (
+              <Text style={styles.scheduleEmpty}>
+                Tidak ada jadwal pulang untuk tanggal ini
+              </Text>
+            ) : null}
+          </FadeSlideIn>
+
+          <FadeSlideIn beginY={14} active={isFocused} delay={180}>
+            <SectionTitle>Penumpang</SectionTitle>
+            <View style={styles.card}>
+              <View style={styles.stepperRow}>
+                <View>
+                  <Text style={styles.stepperLabel}>Dewasa</Text>
+                  <Text style={styles.stepperSub}>Usia 12 tahun ke atas</Text>
+                </View>
+                <View style={styles.stepper}>
+                  <Pressable
+                    onPress={() => setAdults((l) => (l.length > 1 ? l.slice(0, -1) : l))}
+                    style={[styles.stepBtn, adults.length <= 1 && styles.stepBtnDisabled]}
+                    disabled={adults.length <= 1}
+                  >
+                    <Ionicons name="remove" size={18} color={Colors.darkNavy} />
+                  </Pressable>
+                  <Text style={styles.stepCount}>{adults.length}</Text>
+                  <Pressable onPress={() => setAdults((l) => [...l, newAdult()])} style={styles.stepBtn}>
+                    <Ionicons name="add" size={18} color={Colors.darkNavy} />
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+            {adults.map((p, i) => (
+              <PassengerForm
+                key={`adult-${i}`}
+                label={`Dewasa ${i + 1}`}
+                value={p}
+                onChange={(patch) => patchPassenger('adult', i, patch)}
+              />
+            ))}
+
+            <View style={styles.card}>
+              <View style={styles.stepperRow}>
+                <View>
+                  <Text style={styles.stepperLabel}>Anak-anak</Text>
+                  <Text style={styles.stepperSub}>Usia 3 – 11 tahun</Text>
+                </View>
+                <View style={styles.stepper}>
+                  <Pressable
+                    onPress={() => setKids((l) => (l.length > 0 ? l.slice(0, -1) : l))}
+                    style={[styles.stepBtn, kids.length <= 0 && styles.stepBtnDisabled]}
+                    disabled={kids.length <= 0}
+                  >
+                    <Ionicons name="remove" size={18} color={Colors.darkNavy} />
+                  </Pressable>
+                  <Text style={styles.stepCount}>{kids.length}</Text>
+                  <Pressable onPress={() => setKids((l) => [...l, newChild()])} style={styles.stepBtn}>
+                    <Ionicons name="add" size={18} color={Colors.darkNavy} />
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+            {kids.map((p, i) => (
+              <PassengerForm
+                key={`kid-${i}`}
+                label={`Anak ${i + 1}`}
+                value={p}
+                onChange={(patch) => patchPassenger('kid', i, patch)}
+              />
+            ))}
+          </FadeSlideIn>
+
+          <FadeSlideIn beginY={14} active={isFocused} delay={240}>
+            <SectionTitle>Kelas</SectionTitle>
+            <View style={styles.chipRowWrap}>
+              {CLASSES.map((c) => (
+                <Chip key={c} label={c} active={cabinClass === c} onPress={() => setCabinClass(c)} />
+              ))}
+            </View>
+          </FadeSlideIn>
+
+          {redemptions.length > 0 ? (
+            <FadeSlideIn beginY={14} active={isFocused} delay={360}>
+              <SectionTitle>Voucher Promo</SectionTitle>
+              <View style={styles.chipRowWrap}>
+                {redemptions.map((red) => {
+                  const active = redemptionId === red.id;
+                  const mismatch = red.class !== cabinClass;
+                  return (
+                    <Chip
+                      key={red.id}
+                      label={`${promoTitles[red.promo_id] ?? 'Promo'} • ${red.class}`}
+                      sub={mismatch ? `Ubah kelas ke ${red.class}` : 'Tiket gratis'}
+                      active={active}
+                      onPress={() => {
+                        if (active) {
+                          setRedemptionId(null);
+                        } else if (mismatch) {
+                          showPopup({
+                            type: 'info',
+                            title: 'Kelas Tidak Cocok',
+                            message: `Voucher ini hanya berlaku untuk kelas ${red.class}.`,
+                          });
+                        } else {
+                          setRedemptionId(red.id);
+                        }
+                      }}
+                    />
+                  );
+                })}
+              </View>
+            </FadeSlideIn>
+          ) : null}
+
+          <FadeSlideIn beginY={14} active={isFocused} delay={420}>
+            <SectionTitle>Ringkasan</SectionTitle>
+            <View style={styles.summaryCard}>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Rute</Text>
+                <Text style={styles.summaryValue}>
+                  {route ? `${route.from} → ${route.to}` : 'Belum dipilih'}
+                </Text>
+              </View>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Tanggal</Text>
+                <Text style={styles.summaryValue}>
+                  {depDate ? formatDateLabel(depDate) : '-'}
+                </Text>
+              </View>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Jadwal</Text>
+                <Text style={styles.summaryValue}>
+                  {depSchedule
+                    ? `${depSchedule.depart} – ${depSchedule.arrive}`
+                    : '--:--'}
+                </Text>
+              </View>
+              {retDate ? (
+                <>
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>Pulang</Text>
+                    <Text style={styles.summaryValue}>
+                      {formatDateLabel(retDate)}
+                    </Text>
+                  </View>
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>Jadwal pulang</Text>
+                    <Text style={styles.summaryValue}>
+                      {retSchedule
+                        ? `${retSchedule.depart} – ${retSchedule.arrive}`
+                        : '--:--'}
+                    </Text>
+                  </View>
+                </>
+              ) : null}
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Penumpang</Text>
+                <Text style={styles.summaryValue}>
+                  {totalPax > 0
+                    ? `${adults.length} dewasa${kids.length > 0 ? `, ${kids.length} anak` : ''}`
+                    : '-'}
+                </Text>
+              </View>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Kelas</Text>
+                <Text style={styles.summaryValue}>{cabinClass}</Text>
+              </View>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Tipe</Text>
+                <Text style={styles.summaryValue}>
+                  {isRoundtrip ? 'Pergi – pulang' : 'Pergi saja'}
+                </Text>
+              </View>
+              <View style={styles.summaryDivider} />
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryTotalLabel}>Estimasi Total</Text>
+                <Text style={styles.summaryTotalValue}>
+                  {redemptionId ? 'Gratis (poin)' : formatIDR(effectiveTotal)}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.ctaRow}>
+              <Pressable
+                onPress={() => setShowResetConfirm(true)}
+                style={styles.cancelBtn}
+              >
+                <Text style={styles.cancelText}>Batal</Text>
+              </Pressable>
+              <Pressable
+                onPress={handleBook}
+                disabled={!canBook || booking}
+                style={[styles.cta, styles.ctaFlex, (!canBook || booking) && styles.ctaDisabled]}
+              >
+                <Text style={styles.ctaText}>
+                  {booking ? 'Memproses…' : 'Lanjut ke Pembayaran'}
+                </Text>
+              </Pressable>
+            </View>
+            {!canBook ? (
+              <Text style={styles.ctaHint}>
+                {!route
+                  ? 'Pilih rute untuk melanjutkan pemesanan'
+                  : !depDate || !depSchedule || (retDate && !retSchedule)
+                    ? 'Pilih tanggal & jadwal kapal'
+                    : 'Lengkapi data penumpang'}
+              </Text>
+            ) : null}
+          </FadeSlideIn>
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      <ConfirmDialog
+        visible={showResetConfirm}
+        title="Reset Pilihan?"
+        message="Semua rute, jadwal, data penumpang, dan preferensi akan dikosongkan."
+        confirmText="Ya, Reset"
+        cancelText="Kembali"
+        onConfirm={resetBooking}
+        onCancel={() => setShowResetConfirm(false)}
+      />
+
+      <PickerModal
+        visible={routePickerVisible}
+        title="Pilih Rute"
+        options={routeOptions}
+        selectedId={routeId}
+        onSelect={selectRoute}
+        onClose={() => setRoutePickerVisible(false)}
+        searchPlaceholder="Cari pelabuhan, mis. Balohan"
+      />
+
+      <SchedulePickerModal
+        visible={schedPicker === 'dep'}
+        title="Pilih Jadwal Keberangkatan"
+        date={depDate}
+        schedules={depSchedules}
+        cabinClass={cabinClass}
+        selectedId={depSchedule?.id ?? null}
+        onSelect={setDepSchedule}
+        onClose={() => setSchedPicker(null)}
+      />
+      <SchedulePickerModal
+        visible={schedPicker === 'ret'}
+        title="Pilih Jadwal Kepulangan"
+        date={retDate}
+        schedules={retSchedules}
+        cabinClass={cabinClass}
+        selectedId={retSchedule?.id ?? null}
+        onSelect={setRetSchedule}
+        onClose={() => setSchedPicker(null)}
+      />
+    </LinearGradient>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
+  scroll: {
+    padding: 20,
+    paddingTop: 24,
+    paddingBottom: 120,
+    gap: 12,
+  },
+  routeField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.surfaceWhite,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+    padding: Spacing.lg,
+    gap: 12,
+  },
+  routeFieldIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  routeFieldText: {
+    flex: 1,
+  },
+  routeFieldTitle: {
+    fontSize: FontSize.xl,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  routeFieldTitleMuted: {
+    fontSize: FontSize.xl,
+    fontWeight: FontWeight.semibold,
+    color: Colors.textSecondary,
+  },
+  routeFieldSub: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  chipRowWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chip: {
+    backgroundColor: Colors.surfaceMuted,
+    borderRadius: Radius.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  chipActive: {
+    backgroundColor: Colors.primary,
+  },
+  chipLabel: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.textMuted,
+  },
+  chipLabelActive: {
+    color: Colors.surfaceWhite,
+  },
+  chipSub: {
+    fontSize: FontSize.xs,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  chipSubActive: {
+    color: Colors.surfaceWhite,
+  },
+  scheduleEmpty: {
+    fontSize: FontSize.md,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    paddingVertical: 20,
+  },
+  card: {
+    backgroundColor: Colors.surfaceWhite,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+    padding: Spacing.lg,
+    marginBottom: 10,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  stepperLabel: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  stepperSub: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  stepBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepBtnDisabled: {
+    opacity: 0.4,
+  },
+  stepCount: {
+    fontSize: FontSize.xxl,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+    minWidth: 24,
+    textAlign: 'center',
+  },
+  paxCard: {
+    backgroundColor: Colors.surfaceWhite,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+    padding: Spacing.lg,
+    marginBottom: 10,
+  },
+  paxHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 4,
+  },
+  paxTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  fieldLabel: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+    color: Colors.textMuted,
+    marginBottom: 6,
+    marginTop: 12,
+  },
+  dropdown: {
+    height: 48,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.surfaceWhite,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  dropdownValue: {
+    flex: 1,
+    fontSize: FontSize.lg,
+    color: Colors.textPrimary,
+  },
+  input: {
+    height: 48,
+    borderWidth: 1,
+    borderColor: Colors.borderLight,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.surfaceWhite,
+    paddingHorizontal: 16,
+    fontSize: FontSize.lg,
+    color: Colors.textPrimary,
+  },
+  summaryCard: {
+    backgroundColor: Colors.surfaceWhite,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+    padding: Spacing.lg,
+    marginBottom: 14,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  summaryLabel: {
+    fontSize: FontSize.md,
+    color: Colors.textSecondary,
+  },
+  summaryValue: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+    flexShrink: 1,
+    textAlign: 'right',
+    marginLeft: 12,
+  },
+  summaryDivider: {
+    height: 1,
+    backgroundColor: Colors.borderLight,
+    marginVertical: 8,
+  },
+  summaryTotalLabel: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  summaryTotalValue: {
+    fontSize: FontSize.xxl,
+    fontWeight: FontWeight.semibold,
+    color: Colors.primary,
+  },
+  ctaRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  ctaFlex: {
+    flex: 1,
+  },
+  cancelBtn: {
+    height: 52,
+    paddingHorizontal: 20,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+    backgroundColor: Colors.surfaceWhite,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelText: {
+    color: Colors.textPrimary,
+    fontSize: FontSize.xl,
+    fontWeight: FontWeight.semibold,
+  },
+  cta: {
+    height: 52,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ctaDisabled: {
+    opacity: 0.5,
+  },
+  ctaText: {
+    color: Colors.surfaceWhite,
+    fontSize: FontSize.xl,
+    fontWeight: FontWeight.semibold,
+  },
+  ctaHint: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    marginTop: 10,
+  },
+});

@@ -1,0 +1,526 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons } from '@expo/vector-icons';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useAuth } from '../../lib/auth';
+import { useHeader } from '../../lib/header';
+import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
+import { formatIDR } from '../../lib/trips';
+import {
+  BOOKING_STATUS_META,
+  bookingDisplayStatus,
+  ConfirmDialog,
+  ETicketModal,
+  FadeSlideIn,
+  HeaderBackButton,
+  isHoldExpired,
+  SectionTitle,
+  showPopup,
+} from '../../components/app-ui';
+import { BookingService, type Booking } from '../../services/booking.service';
+import { TripService, type FerryRoute } from '../../services/trip.service';
+
+function formatDate(iso: string): string {
+  const d = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+function formatDateTime(iso: string | null): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '-';
+  return d.toLocaleString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export default function BookingDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { ready, session } = useAuth();
+  const [booking, setBooking] = useState<Booking | null>(null);
+  const [routes, setRoutes] = useState<FerryRoute[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [acting, setActing] = useState(false);
+  const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [showETicket, setShowETicket] = useState(false);
+
+  useHeader({
+    title: 'Detail Tiket',
+    subtitle: booking ? `Kode ${booking.id.slice(0, 8).toUpperCase()}` : '',
+    leading: <HeaderBackButton />,
+  });
+
+  useEffect(() => {
+    if (ready && !session) router.replace('/auth');
+  }, [ready, session]);
+
+  const load = useCallback(async () => {
+    if (!id) return;
+    try {
+      const [b, routeList] = await Promise.all([
+        BookingService.get(id),
+        TripService.getRoutes().catch(() => [] as FerryRoute[]),
+      ]);
+      setBooking(b);
+      setRoutes(routeList);
+    } catch {
+      setBooking(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+
+  const route = routes.find((r) => r.id === booking?.route_id) ?? null;
+  const sailing =
+    route?.schedules.find((s) => s.id === booking?.sailing_id) ?? null;
+  const allSchedules = routes.flatMap((r) => r.schedules);
+  const retSailing = booking?.return_sailing_id
+    ? allSchedules.find((s) => s.id === booking.return_sailing_id) ?? null
+    : null;
+  const meta = booking ? BOOKING_STATUS_META[bookingDisplayStatus(booking)] : null;
+  const holdExpired = booking ? isHoldExpired(booking) : false;
+
+  const handlePay = () => {
+    if (!booking || acting) return;
+    router.push({ pathname: '/payment/[id]', params: { id: booking.id } });
+  };
+
+  const handleCancel = async () => {
+    if (!booking || acting) return;
+    setShowCancelConfirm(false);
+    setActing(true);
+    try {
+      const updated = await BookingService.cancel(booking.id);
+      setBooking(updated);
+      showPopup({ type: 'info', title: 'Dibatalkan', message: 'Pemesanan telah dibatalkan.' });
+    } catch (e) {
+      showPopup({
+        type: 'error',
+        title: 'Gagal Membatalkan',
+        message: e instanceof Error ? e.message : 'Coba beberapa saat lagi.',
+      });
+    } finally {
+      setActing(false);
+    }
+  };
+
+  if (!ready || !session || loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color={Colors.primary} />
+      </View>
+    );
+  }
+
+  if (!booking || !meta) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.notFound}>Tiket tidak ditemukan</Text>
+      </View>
+    );
+  }
+
+  return (
+    <LinearGradient colors={Colors.bgGradient} style={styles.flex}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+      >
+        <FadeSlideIn beginY={14}>
+          <View style={styles.statusCard}>
+            <View style={[styles.badge, { backgroundColor: meta.bg }]}>
+              <Text style={[styles.badgeText, { color: meta.color }]}>{meta.label}</Text>
+            </View>
+            <Text style={styles.routeTitle}>
+              {route ? `${route.from} → ${route.to}` : booking.route_id}
+            </Text>
+            <Text style={styles.routeSub}>
+              {formatDate(booking.departure_date)}
+              {sailing ? ` • ${sailing.depart} – ${sailing.arrive}` : ''}
+            </Text>
+            {sailing ? (
+              <Text style={styles.routeSub}>
+                {sailing.carrier} • {sailing.duration}
+              </Text>
+            ) : null}
+            {booking.return_departure_date ? (
+              <Text style={styles.routeSub}>
+                Pulang • {formatDate(booking.return_departure_date)}
+                {retSailing ? ` • ${retSailing.depart} – ${retSailing.arrive}` : ''}
+              </Text>
+            ) : null}
+          </View>
+        </FadeSlideIn>
+
+        <FadeSlideIn beginY={14} delay={60}>
+          <SectionTitle>{`Penumpang (${booking.qty})`}</SectionTitle>
+          <View style={styles.card}>
+            {booking.passengers.map((p, i) => (
+              <View
+                key={i}
+                style={[styles.paxRow, i > 0 && styles.paxDivider]}
+              >
+                <View style={styles.paxBadge}>
+                  <Text style={styles.paxBadgeText}>{i + 1}</Text>
+                </View>
+                <View style={styles.paxInfo}>
+                  <Text style={styles.paxName}>
+                    {p.title} {p.name}
+                  </Text>
+                  <Text style={styles.paxMeta}>
+                    {p.nationality}
+                    {p.passport ? `  •  Passport ${p.passport}` : ''}
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        </FadeSlideIn>
+
+        <FadeSlideIn beginY={14} delay={120}>
+          <SectionTitle>Detail Pemesanan</SectionTitle>
+          <View style={styles.card}>
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Kelas</Text>
+              <Text style={styles.infoValue}>{booking.class}</Text>
+            </View>
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Tipe</Text>
+              <Text style={styles.infoValue}>
+                {booking.trip_type === 'roundtrip' ? 'Pulang – pergi' : 'Pergi saja'}
+              </Text>
+            </View>
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Harga per tiket</Text>
+              <Text style={styles.infoValue}>{formatIDR(booking.unit_price)}</Text>
+            </View>
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Jumlah</Text>
+              <Text style={styles.infoValue}>{booking.qty} penumpang</Text>
+            </View>
+            {booking.points_used > 0 ? (
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Poin dipakai</Text>
+                <Text style={styles.infoValue}>
+                  {booking.points_used.toLocaleString('id-ID')} poin
+                </Text>
+              </View>
+            ) : null}
+            <View style={styles.divider} />
+            <View style={styles.infoRow}>
+              <Text style={styles.infoTotalLabel}>Total</Text>
+              <Text style={styles.infoTotalValue}>
+                {booking.total_price === 0
+                  ? 'Gratis (poin)'
+                  : formatIDR(booking.total_price)}
+              </Text>
+            </View>
+          </View>
+        </FadeSlideIn>
+
+        <FadeSlideIn beginY={14} delay={180}>
+          <SectionTitle>Informasi</SectionTitle>
+          <View style={styles.card}>
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Kode booking</Text>
+              <Text style={styles.infoValue}>{booking.id.slice(0, 8).toUpperCase()}</Text>
+            </View>
+            <View style={styles.infoRow}>
+              <Text style={styles.infoLabel}>Dibuat</Text>
+              <Text style={styles.infoValue}>{formatDateTime(booking.created_at)}</Text>
+            </View>
+            {booking.status === 'held' ? (
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Bayar sebelum</Text>
+                <Text style={[styles.infoValue, styles.infoWarn]}>
+                  {formatDateTime(booking.payment_expires_at)}
+                </Text>
+              </View>
+            ) : null}
+            {booking.paid_at ? (
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Dibayar</Text>
+                <Text style={styles.infoValue}>{formatDateTime(booking.paid_at)}</Text>
+              </View>
+            ) : null}
+          </View>
+        </FadeSlideIn>
+
+        {booking.status === 'held' ? (
+          <FadeSlideIn beginY={14} delay={240}>
+            <View style={styles.ctaRow}>
+              <Pressable
+                onPress={() => setShowCancelConfirm(true)}
+                style={styles.cancelBtn}
+                disabled={acting}
+              >
+                <Text style={styles.cancelText}>Batalkan</Text>
+              </Pressable>
+              <Pressable
+                onPress={handlePay}
+                style={[
+                  styles.cta,
+                  styles.ctaFlex,
+                  (acting || holdExpired) && styles.ctaDisabled,
+                ]}
+                disabled={acting || holdExpired}
+              >
+                {acting ? (
+                  <ActivityIndicator size="small" color={Colors.surfaceWhite} />
+                ) : (
+                  <Text style={styles.ctaText}>
+                    {holdExpired
+                      ? 'Waktu Pembayaran Habis'
+                      : `Bayar ${booking.total_price === 0 ? '(Gratis)' : formatIDR(booking.total_price)}`}
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </FadeSlideIn>
+        ) : null}
+
+        {booking.status === 'paid' ? (
+          <FadeSlideIn beginY={14} delay={240}>
+            <Pressable
+              onPress={() => setShowETicket(true)}
+              style={styles.eticketBtn}
+            >
+              <Ionicons name="ticket-outline" size={18} color={Colors.primary} />
+              <Text style={styles.eticketText}>Lihat E-Tiket</Text>
+            </Pressable>
+          </FadeSlideIn>
+        ) : null}
+      </ScrollView>
+
+      <ETicketModal
+        visible={showETicket}
+        booking={booking}
+        routeName={route ? `${route.from} → ${route.to}` : undefined}
+        scheduleLabel={sailing ? `${sailing.depart} – ${sailing.arrive}` : undefined}
+        operatorLabel={
+          sailing ? `${sailing.carrier} • ${sailing.duration}` : undefined
+        }
+        returnScheduleLabel={
+          retSailing ? `${retSailing.depart} – ${retSailing.arrive}` : undefined
+        }
+        onClose={() => setShowETicket(false)}
+      />
+
+      <ConfirmDialog
+        visible={showCancelConfirm}
+        title="Batalkan Tiket?"
+        message="Pemesanan yang dibatalkan tidak dapat dikembalikan."
+        confirmText="Ya, Batalkan"
+        cancelText="Kembali"
+        destructive
+        onConfirm={handleCancel}
+        onCancel={() => setShowCancelConfirm(false)}
+      />
+    </LinearGradient>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.backgroundLight,
+  },
+  notFound: {
+    fontSize: FontSize.xl,
+    color: Colors.textSecondary,
+  },
+  scroll: {
+    padding: 20,
+    paddingTop: 24,
+    paddingBottom: 40,
+    gap: 12,
+  },
+  statusCard: {
+    backgroundColor: Colors.surfaceWhite,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+    padding: Spacing.lg,
+    alignItems: 'center',
+  },
+  badge: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: Radius.pill,
+    marginBottom: 10,
+  },
+  badgeText: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+  },
+  routeTitle: {
+    fontSize: FontSize.xxxl,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  routeSub: {
+    fontSize: FontSize.md,
+    color: Colors.textSecondary,
+    marginTop: 4,
+  },
+  card: {
+    backgroundColor: Colors.surfaceWhite,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+    padding: Spacing.lg,
+  },
+  paxRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 8,
+  },
+  paxDivider: {
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderLight,
+  },
+  paxBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: Colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  paxBadgeText: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.primary,
+  },
+  paxInfo: {
+    flex: 1,
+  },
+  paxName: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  paxMeta: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  infoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  infoLabel: {
+    fontSize: FontSize.md,
+    color: Colors.textSecondary,
+  },
+  infoValue: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+    flexShrink: 1,
+    textAlign: 'right',
+    marginLeft: 12,
+  },
+  infoWarn: {
+    color: Colors.warning,
+  },
+  infoTotalLabel: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  infoTotalValue: {
+    fontSize: FontSize.xl,
+    fontWeight: FontWeight.semibold,
+    color: Colors.primary,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: Colors.borderLight,
+    marginVertical: 8,
+  },
+  ctaRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  ctaFlex: {
+    flex: 1,
+  },
+  cancelBtn: {
+    height: 52,
+    paddingHorizontal: 20,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+    backgroundColor: Colors.surfaceWhite,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelText: {
+    color: Colors.textPrimary,
+    fontSize: FontSize.xl,
+    fontWeight: FontWeight.semibold,
+  },
+  cta: {
+    height: 52,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ctaDisabled: {
+    opacity: 0.6,
+  },
+  ctaText: {
+    color: Colors.surfaceWhite,
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.semibold,
+  },
+  eticketBtn: {
+    height: 52,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.primary,
+    backgroundColor: Colors.surfaceWhite,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  eticketText: {
+    color: Colors.primary,
+    fontSize: FontSize.xl,
+    fontWeight: FontWeight.semibold,
+  },
+});
