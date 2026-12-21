@@ -68,11 +68,15 @@ func (r *TripRepository) ListRoutesWithSailings(ctx context.Context) ([]domain.R
 			&capRaw, &s.Active, &s.CreatedAt); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(priceRaw, &s.ClassPrices); err != nil {
-			return nil, err
+		if len(priceRaw) > 0 {
+			if err := json.Unmarshal(priceRaw, &s.ClassPrices); err != nil {
+				return nil, err
+			}
 		}
-		if err := json.Unmarshal(capRaw, &s.Capacity); err != nil {
-			return nil, err
+		if len(capRaw) > 0 {
+			if err := json.Unmarshal(capRaw, &s.Capacity); err != nil {
+				return nil, err
+			}
 		}
 		sailings = append(sailings, s)
 	}
@@ -80,13 +84,17 @@ func (r *TripRepository) ListRoutesWithSailings(ctx context.Context) ([]domain.R
 		return nil, err
 	}
 
-	// sold quantities per sailing+class (active bookings only)
+	// sold quantities per sailing+class (active bookings only),
+	// counting the sailing as outbound leg OR return leg
 	soldRows, err := r.db.Query(ctx, `
-		SELECT sailing_id, class, COALESCE(SUM(qty), 0)
-		FROM public.bookings
-		WHERE status IN ('held', 'paid')
-		  AND NOT (status = 'held' AND payment_expires_at < NOW())
-		GROUP BY sailing_id, class
+		SELECT leg.sailing_id, b.class, COALESCE(SUM(b.qty), 0)
+		FROM public.bookings b
+		JOIN LATERAL (
+			VALUES (b.sailing_id), (b.return_sailing_id)
+		) AS leg(sailing_id) ON leg.sailing_id IS NOT NULL
+		WHERE b.status IN ('held', 'paid')
+		  AND NOT (b.status = 'held' AND b.payment_expires_at < NOW())
+		GROUP BY leg.sailing_id, b.class
 	`)
 	if err != nil {
 		return nil, err

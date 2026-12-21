@@ -21,7 +21,7 @@ export interface FerryRouteAPI {
     id: string;
     depart_time: string;
     arrive_time: string;
-    duration_label: string;
+    duration: string;
     carrier: string;
     price: number;
     class_prices: Record<string, number>;
@@ -57,7 +57,7 @@ async function fetchRoutes(): Promise<FerryRoute[]> {
         id: s.id,
         depart: hhmm(s.depart_time),
         arrive: hhmm(s.arrive_time),
-        duration: s.duration_label,
+        duration: s.duration ?? '',
         carrier: s.carrier,
         price: s.price,
         class_prices: s.class_prices ?? {},

@@ -1,5 +1,14 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Colors, FontSize, FontWeight, Radius } from '../../lib/theme';
@@ -14,6 +23,7 @@ export interface CustomDatePickerProps {
   minDate?: Date | null;
   maxDate?: Date | null;
   onClear?: () => void;
+  style?: StyleProp<ViewStyle>;
 }
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -26,6 +36,7 @@ export function CustomDatePicker({
   minDate = null,
   maxDate = null,
   onClear,
+  style,
 }: CustomDatePickerProps) {
   const [visible, setVisible] = useState(false);
   const init = value ?? minDate ?? new Date(2000, 0, 1);
@@ -67,7 +78,7 @@ export function CustomDatePicker({
   };
 
   return (
-    <View style={s.wrap}>
+    <View style={[s.wrap, style]}>
       <Text style={s.lbl}>{label}</Text>
       <Pressable onPress={openPicker} style={s.trig}>
         <View style={s.trigLeft}>

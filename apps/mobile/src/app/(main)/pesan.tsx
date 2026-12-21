@@ -295,21 +295,25 @@ export default function PesanScreen() {
   );
 
   const route: FerryRoute | null = routes.find((r) => r.id === routeId) ?? null;
+  const reverseRoute =
+    route != null
+      ? routes.find((r) => r.from === route.to && r.to === route.from) ?? null
+      : null;
   const schedulesFor = useCallback(
-    (date: Date | null): SailingSlot[] => {
-      if (!route || !date) return [];
+    (r: FerryRoute | null, date: Date | null): SailingSlot[] => {
+      if (!r || !date) return [];
       const dow = date.getDay();
-      return route.schedules.filter(
+      return r.schedules.filter(
         (s) =>
           !s.days_of_week ||
           s.days_of_week.length === 0 ||
           s.days_of_week.includes(dow),
       );
     },
-    [route],
+    [],
   );
-  const depSchedules = schedulesFor(depDate);
-  const retSchedules = schedulesFor(retDate);
+  const depSchedules = schedulesFor(route, depDate);
+  const retSchedules = schedulesFor(reverseRoute ?? route, retDate);
   const totalPax = adults.length + kids.length;
   const unitPrice = (s: SailingSlot | null) =>
     s ? s.class_prices?.[cabinClass] || s.price : 0;
@@ -474,66 +478,104 @@ export default function PesanScreen() {
 
           <FadeSlideIn beginY={14} active={isFocused} delay={60}>
             <SectionTitle>Tanggal</SectionTitle>
-            <CustomDatePicker
-              label="Tanggal Keberangkatan"
-              placeholder="Pilih tanggal berangkat"
-              value={depDate}
-              minDate={new Date()}
-              onChange={(d) => {
-                setDepDate(d);
-                setDepSchedule(null);
-                if (retDate && d > retDate) {
-                  setRetDate(null);
+            <View style={styles.fieldStack}>
+              <CustomDatePicker
+                label="Keberangkatan"
+                placeholder="Pilih tanggal berangkat"
+                value={depDate}
+                minDate={new Date()}
+                style={styles.pickerFlush}
+                onChange={(d) => {
+                  setDepDate(d);
+                  setDepSchedule(null);
+                  if (retDate && d > retDate) {
+                    setRetDate(null);
+                    setRetSchedule(null);
+                  }
+                }}
+              />
+              <CustomDatePicker
+                label="Kepulangan (opsional)"
+                placeholder="Tambah tanggal pulang"
+                value={retDate}
+                minDate={depDate ?? new Date()}
+                style={styles.pickerFlush}
+                onChange={(d) => {
+                  setRetDate(d);
                   setRetSchedule(null);
+                }}
+                onClear={
+                  retDate
+                    ? () => {
+                        setRetDate(null);
+                        setRetSchedule(null);
+                      }
+                    : undefined
                 }
-              }}
-            />
-            <CustomDatePicker
-              label="Tanggal Kepulangan (opsional)"
-              placeholder="Pilih tanggal pulang"
-              value={retDate}
-              minDate={depDate ?? new Date()}
-              onChange={(d) => {
-                setRetDate(d);
-                setRetSchedule(null);
-              }}
-              onClear={
-                retDate
-                  ? () => {
-                      setRetDate(null);
-                      setRetSchedule(null);
-                    }
-                  : undefined
-              }
-            />
+              />
+            </View>
           </FadeSlideIn>
 
           <FadeSlideIn beginY={14} active={isFocused} delay={120}>
-            <SectionTitle>Jadwal Kapal</SectionTitle>
-            <DropdownField
-              label="Keberangkatan"
-              value={
-                depSchedule
-                  ? `${depSchedule.depart} – ${depSchedule.arrive} • ${depSchedule.carrier}`
-                  : depDate
-                    ? 'Pilih jam keberangkatan'
-                    : 'Pilih tanggal dulu'
-              }
-              onPress={() => depDate && setSchedPicker('dep')}
-            />
-            {retDate ? (
-              <View style={{ marginTop: 12 }}>
-                <DropdownField
-                  label="Kepulangan"
-                  value={
-                    retSchedule
-                      ? `${retSchedule.depart} – ${retSchedule.arrive} • ${retSchedule.carrier}`
-                      : 'Pilih jam kepulangan'
-                  }
-                  onPress={() => setSchedPicker('ret')}
-                />
-              </View>
-            ) : null}
+            <SectionTitle>Jadwal</SectionTitle>
+            <View style={styles.card}>
+              <Pressable
+                onPress={() => depDate && setSchedPicker('dep')}
+                disabled={!depDate}
+                style={[styles.schedRow, !depDate && styles.schedRowDisabled]}
+              >
+                <View style={styles.schedText}>
+                  <Text style={styles.schedLabel}>Keberangkatan</Text>
+                  {depSchedule ? (
+                    <>
+                      <Text style={styles.schedValue}>
+                        {depSchedule.depart} – {depSchedule.arrive}
+                      </Text>
+                      <Text style={styles.schedSub} numberOfLines={1}>
+                        {[depSchedule.carrier, depSchedule.duration]
+                          .filter(Boolean)
+                          .join(' • ')}
+                      </Text>
+                    </>
+                  ) : (
+                    <Text style={styles.schedPlaceholder}>
+                      {depDate ? 'Pilih jam berangkat' : 'Pilih tanggal dulu'}
+                    </Text>
+                  )}
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
+              </Pressable>
+              {retDate ? (
+                <>
+                  <View style={styles.schedDivider} />
+                  <Pressable
+                    onPress={() => setSchedPicker('ret')}
+                    style={styles.schedRow}
+                  >
+                    <View style={styles.schedText}>
+                      <Text style={styles.schedLabel}>Kepulangan</Text>
+                      {retSchedule ? (
+                        <>
+                          <Text style={styles.schedValue}>
+                            {retSchedule.depart} – {retSchedule.arrive}
+                          </Text>
+                          <Text style={styles.schedSub} numberOfLines={1}>
+                            {[retSchedule.carrier, retSchedule.duration]
+                              .filter(Boolean)
+                              .join(' • ')}
+                          </Text>
+                        </>
+                      ) : (
+                        <Text style={styles.schedPlaceholder}>
+                          Pilih jam pulang
+                        </Text>
+                      )}
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
+                  </Pressable>
+                </>
+              ) : null}
+            </View>
             {depDate && depSchedules.length === 0 ? (
               <Text style={styles.scheduleEmpty}>
                 Tidak ada jadwal untuk tanggal ini
@@ -870,11 +912,53 @@ const styles = StyleSheet.create({
   chipSubActive: {
     color: Colors.surfaceWhite,
   },
+  fieldStack: {
+    gap: 16,
+  },
+  pickerFlush: {
+    marginBottom: 0,
+  },
+  schedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 14,
+  },
+  schedRowDisabled: {
+    opacity: 0.5,
+  },
+  schedText: {
+    flex: 1,
+  },
+  schedLabel: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+    color: Colors.textMuted,
+    marginBottom: 4,
+  },
+  schedValue: {
+    fontSize: FontSize.xl,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  schedSub: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    marginTop: 3,
+  },
+  schedPlaceholder: {
+    fontSize: FontSize.lg,
+    color: Colors.textSecondary,
+  },
+  schedDivider: {
+    height: 1,
+    backgroundColor: Colors.borderLight,
+  },
   scheduleEmpty: {
     fontSize: FontSize.md,
     color: Colors.textSecondary,
     textAlign: 'center',
-    paddingVertical: 20,
+    paddingVertical: 12,
   },
   card: {
     backgroundColor: Colors.surfaceWhite,
