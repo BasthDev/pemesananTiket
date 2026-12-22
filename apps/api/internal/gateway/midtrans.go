@@ -1,0 +1,201 @@
+package gateway
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha512"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// Midtrans mengimplementasikan Gateway via Midtrans Snap API.
+// Docs: https://docs.midtrans.com/reference
+// Sandbox base URL: https://app.sandbox.midtrans.com/snap/v1/transactions
+type Midtrans struct {
+	serverKey string
+	isProd    bool
+	client    *http.Client
+}
+
+func NewMidtrans(serverKey string, isProd bool) *Midtrans {
+	return &Midtrans{
+		serverKey: serverKey,
+		isProd:    isProd,
+		client:    &http.Client{Timeout: 15 * time.Second},
+	}
+}
+
+func (m *Midtrans) Name() string { return "midtrans" }
+
+func (m *Midtrans) snapURL() string {
+	if m.isProd {
+		return "https://app.midtrans.com/snap/v1/transactions"
+	}
+	return "https://app.sandbox.midtrans.com/snap/v1/transactions"
+}
+
+func (m *Midtrans) authHeader() string {
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte(m.serverKey+":"))
+}
+
+type snapRequest struct {
+	TransactionDetails snapTransaction `json:"transaction_details"`
+	CustomerDetails    snapCustomer    `json:"customer_details"`
+	ItemDetails        []snapItem      `json:"item_details"`
+	Callbacks          *snapCallbacks  `json:"callbacks,omitempty"`
+}
+
+type snapTransaction struct {
+	OrderID     string `json:"order_id"`
+	GrossAmount int    `json:"gross_amount"`
+}
+
+type snapCustomer struct {
+	FirstName string `json:"first_name"`
+	Email     string `json:"email"`
+}
+
+type snapItem struct {
+	ID       string `json:"id"`
+	Price    int    `json:"price"`
+	Quantity int    `json:"quantity"`
+	Name     string `json:"name"`
+}
+
+type snapCallbacks struct {
+	Finish string `json:"finish,omitempty"`
+}
+
+type snapResponse struct {
+	Token       string `json:"token"`
+	RedirectURL string `json:"redirect_url"`
+}
+
+func (m *Midtrans) CreateCharge(ctx context.Context, req ChargeRequest) (*ChargeResult, error) {
+	name := req.CustomerName
+	if name == "" {
+		name = "NYX Customer"
+	}
+	email := req.CustomerEmail
+	if email == "" {
+		email = "customer@nyx.app"
+	}
+	finish := req.FinishURL
+	if finish == "" {
+		finish = "mobile://payment"
+	}
+	itemName := req.ItemName
+	if itemName == "" {
+		itemName = "Tiket Ferry NYX"
+	}
+
+	body, err := json.Marshal(snapRequest{
+		TransactionDetails: snapTransaction{OrderID: req.OrderID, GrossAmount: req.Amount},
+		CustomerDetails:    snapCustomer{FirstName: name, Email: email},
+		ItemDetails: []snapItem{{
+			ID: "booking", Price: req.Amount, Quantity: 1, Name: itemName,
+		}},
+		Callbacks: &snapCallbacks{Finish: finish},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, m.snapURL(), bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set("Authorization", m.authHeader())
+
+	resp, err := m.client.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("midtrans request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	var raw bytes.Buffer
+	if _, err := raw.ReadFrom(resp.Body); err != nil {
+		return nil, err
+	}
+	if resp.StatusCode/100 != 2 {
+		return nil, fmt.Errorf("midtrans error %d: %s", resp.StatusCode, raw.String())
+	}
+
+	var snap snapResponse
+	if err := json.Unmarshal(raw.Bytes(), &snap); err != nil {
+		return nil, fmt.Errorf("midtrans decode: %w", err)
+	}
+	if snap.RedirectURL == "" {
+		return nil, fmt.Errorf("midtrans: redirect_url kosong")
+	}
+	return &ChargeResult{
+		OrderID:     req.OrderID,
+		RedirectURL: snap.RedirectURL,
+		Raw:         raw.Bytes(),
+	}, nil
+}
+
+// ParseNotification membaca body form webhook Midtrans menjadi Notification generik.
+func ParseNotification(form url.Values) (*Notification, error) {
+	n := &Notification{
+		OrderID:           form.Get("order_id"),
+		StatusCode:        form.Get("status_code"),
+		GrossAmount:       form.Get("gross_amount"),
+		SignatureKey:      form.Get("signature_key"),
+		TransactionStatus: form.Get("transaction_status"),
+		FraudStatus:       form.Get("fraud_status"),
+		PaymentType:       form.Get("payment_type"),
+		TransactionID:     form.Get("transaction_id"),
+	}
+	if n.OrderID == "" || n.TransactionStatus == "" {
+		return nil, fmt.Errorf("midtrans notification: field wajib kosong")
+	}
+	return n, nil
+}
+
+// ParseNotificationJSON membaca body JSON webhook Midtrans
+// (Content-Type: application/json) menjadi Notification generik.
+func ParseNotificationJSON(body []byte) (*Notification, error) {
+	var raw struct {
+		OrderID           string `json:"order_id"`
+		StatusCode        string `json:"status_code"`
+		GrossAmount       string `json:"gross_amount"`
+		SignatureKey      string `json:"signature_key"`
+		TransactionStatus string `json:"transaction_status"`
+		FraudStatus       string `json:"fraud_status"`
+		PaymentType       string `json:"payment_type"`
+		TransactionID     string `json:"transaction_id"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("midtrans notification json: %w", err)
+	}
+	n := &Notification{
+		OrderID:           raw.OrderID,
+		StatusCode:        raw.StatusCode,
+		GrossAmount:       raw.GrossAmount,
+		SignatureKey:      raw.SignatureKey,
+		TransactionStatus: raw.TransactionStatus,
+		FraudStatus:       raw.FraudStatus,
+		PaymentType:       raw.PaymentType,
+		TransactionID:     raw.TransactionID,
+	}
+	if n.OrderID == "" || n.TransactionStatus == "" {
+		return nil, fmt.Errorf("midtrans notification: field wajib kosong")
+	}
+	return n, nil
+}
+
+// VerifySignature memvalidasi signature_key webhook:
+// sha512(order_id + status_code + gross_amount + serverKey) hex.
+func (m *Midtrans) VerifySignature(n *Notification) bool {
+	sum := sha512.Sum512([]byte(n.OrderID + n.StatusCode + n.GrossAmount + m.serverKey))
+	return hex.EncodeToString(sum[:]) == strings.ToLower(n.SignatureKey)
+}

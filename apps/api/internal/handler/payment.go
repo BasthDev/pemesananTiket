@@ -1,0 +1,92 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+
+	"nyx-project/api/internal/gateway"
+	"nyx-project/api/internal/service"
+)
+
+type PaymentHandler struct {
+	svc *service.PaymentService
+}
+
+func NewPaymentHandler(svc *service.PaymentService) *PaymentHandler {
+	return &PaymentHandler{svc: svc}
+}
+
+// Pay memulai pembayaran booking.
+// Response mode "paid" → booking langsung lunas (gratis/mock).
+// Response mode "redirect" → client buka RedirectURL (halaman Snap Midtrans),
+// lalu polling GET /bookings/{id} sampai status 'paid' (di-settle webhook).
+func (h *PaymentHandler) Pay(w http.ResponseWriter, r *http.Request) {
+	u, ok := currentUser(w, r)
+	if !ok {
+		return
+	}
+	// Body opsional: {"return_url": "..."} — URL deep-link balik ke app
+	// setelah user selesai di halaman pembayaran gateway.
+	var returnURL string
+	if r.Body != nil && r.ContentLength != 0 {
+		var in struct {
+			ReturnURL string `json:"return_url"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err == nil {
+			if len(in.ReturnURL) <= 500 {
+				returnURL = in.ReturnURL
+			}
+		}
+	}
+	res, err := h.svc.CreateCharge(r.Context(), u.ID, u.Email, r.PathValue("id"), returnURL)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// Notify adalah webhook payment gateway — TANPA auth (provider yang memanggil).
+// Keamanan dijamin verifikasi signature di service layer.
+func (h *PaymentHandler) Notify(w http.ResponseWriter, r *http.Request) {
+	var n *gateway.Notification
+	var err error
+
+	// Midtrans bisa kirim notifikasi sebagai JSON atau form-urlencoded
+	// tergantung konfigurasi/payment channel — dukung keduanya.
+	if strings.Contains(r.Header.Get("Content-Type"), "application/json") {
+		body, rerr := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if rerr != nil {
+			writeError(w, http.StatusBadRequest, "invalid body")
+			return
+		}
+		n, err = gateway.ParseNotificationJSON(body)
+	} else {
+		if perr := r.ParseForm(); perr != nil {
+			writeError(w, http.StatusBadRequest, "invalid form body")
+			return
+		}
+		n, err = gateway.ParseNotification(r.PostForm)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := h.svc.HandleNotification(r.Context(), n); err != nil {
+		// 404 untuk order_id tak dikenal → gateway berhenti retry.
+		if errors.Is(err, service.ErrNotFound) {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		// Error lain (signature salah dsb) → 400 agar provider tidak retry-loop
+		// dengan payload yang sama.
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(`{"status":"ok"}`))
+}

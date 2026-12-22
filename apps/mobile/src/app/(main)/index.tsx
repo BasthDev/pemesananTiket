@@ -385,6 +385,7 @@ export default function HomeScreen() {
             <View style={styles.paddedBlock}>
               <BookingCard
                 booking={latestPaid}
+                now={now}
                 routeName={routeNames[latestPaid.route_id]}
                 onPress={() =>
                   router.push({ pathname: '/booking/[id]', params: { id: latestPaid.id } })

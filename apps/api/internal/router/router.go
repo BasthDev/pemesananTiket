@@ -5,6 +5,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"nyx-project/api/internal/config"
+	"nyx-project/api/internal/gateway"
 	"nyx-project/api/internal/handler"
 	"nyx-project/api/internal/middleware"
 	"nyx-project/api/internal/repository"
@@ -40,6 +41,16 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	bookingSvc := service.NewBookingService(db, bookingRepo, tripRepo, promoRepo, pointsRepo)
 	bookingHandler := handler.NewBookingHandler(bookingSvc)
 
+	// Payment gateway: Midtrans Snap jika MIDTRANS_SERVER_KEY diisi,
+	// kalau tidak → mode mock (pay langsung lunas, untuk dev tanpa gateway).
+	var payGW gateway.Gateway
+	if cfg.MidtransServerKey != "" {
+		payGW = gateway.NewMidtrans(cfg.MidtransServerKey, cfg.MidtransIsProd)
+	}
+	paymentRepo := repository.NewPaymentRepository(db)
+	paymentSvc := service.NewPaymentService(db, bookingRepo, paymentRepo, bookingSvc, payGW)
+	paymentHandler := handler.NewPaymentHandler(paymentSvc)
+
 	authMW := middleware.SupabaseJWT(cfg.SupabaseJWTSecret, cfg.SupabaseURL)
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +78,9 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	mux.Handle("POST /api/v1/bookings/hold", authMW(http.HandlerFunc(bookingHandler.Hold)))
 	mux.Handle("GET /api/v1/bookings/me", authMW(http.HandlerFunc(bookingHandler.ListMine)))
 	mux.Handle("GET /api/v1/bookings/{id}", authMW(http.HandlerFunc(bookingHandler.GetOne)))
-	mux.Handle("POST /api/v1/bookings/{id}/pay", authMW(http.HandlerFunc(bookingHandler.Pay)))
+	mux.Handle("POST /api/v1/bookings/{id}/pay", authMW(http.HandlerFunc(paymentHandler.Pay)))
+	// Webhook gateway — tanpa auth, keamanan via signature verification.
+	mux.HandleFunc("POST /api/v1/payments/midtrans/notify", paymentHandler.Notify)
 	mux.Handle("POST /api/v1/bookings/{id}/cancel", authMW(http.HandlerFunc(bookingHandler.Cancel)))
 
 	return &App{

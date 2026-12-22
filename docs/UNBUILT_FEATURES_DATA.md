@@ -6,9 +6,9 @@ Semua migrasi di bawah **belum dijalankan**. Jalankan manual di Supabase SQL Edi
 
 ---
 
-## 1. Payment Transactions (`009_payment_transactions.sql`)
+## 1. Payment Transactions (`009_payment_transactions.sql`) — ✅ SUDAH DIBANGUN
 
-Saat payment gateway asli (Midpass/Xendit/dsb) dipasang, setiap attempt bayar butuh record terpisah dari `bookings` — booking hanya menyimpan status akhir.
+Payment gateway sudah terintegrasi: `internal/gateway` (interface `Gateway` + Midtrans Snap client), `service.PaymentService`, `handler.PaymentHandler`, repo `payment_transactions`. Endpoint: `POST /bookings/{id}/pay` (return `mode: paid|redirect`) + webhook `POST /api/v1/payments/midtrans/notify`. Total bayar selalu dari `bookings.total_price` (server-side), tidak pernah dari client. Mobile membuka `redirect_url` via `expo-web-browser` lalu polling status. Aktif saat `MIDTRANS_SERVER_KEY` diisi; kosong = mode mock.
 
 ```sql
 CREATE TABLE IF NOT EXISTS public.payment_transactions (

@@ -34,19 +34,6 @@ func (h *BookingHandler) Hold(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, b)
 }
 
-func (h *BookingHandler) Pay(w http.ResponseWriter, r *http.Request) {
-	u, ok := currentUser(w, r)
-	if !ok {
-		return
-	}
-	b, err := h.svc.PayBooking(r.Context(), u.ID, r.PathValue("id"))
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, b)
-}
-
 func (h *BookingHandler) Cancel(w http.ResponseWriter, r *http.Request) {
 	u, ok := currentUser(w, r)
 	if !ok {

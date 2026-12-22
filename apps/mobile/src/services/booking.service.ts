@@ -42,6 +42,18 @@ export interface HoldBookingPayload {
   return_departure_date?: string;
 }
 
+// Hasil POST /bookings/{id}/pay.
+// mode 'paid'    → booking langsung lunas (tiket gratis / gateway mock).
+// mode 'redirect'→ buka redirect_url (halaman pembayaran gateway, mis. Snap),
+//                  status 'paid' di-settle via webhook → poll booking.
+export interface PayResult {
+  mode: 'paid' | 'redirect';
+  booking?: Booking;
+  redirect_url?: string;
+  payment_id?: string;
+  expires_at?: string;
+}
+
 export const BookingService = {
   async hold(payload: HoldBookingPayload) {
     const booking = await apiRequest<Booking>('/bookings/hold', {
@@ -53,10 +65,14 @@ export const BookingService = {
     return booking;
   },
 
-  async pay(id: string) {
-    const booking = await apiRequest<Booking>(`/bookings/${id}/pay`, { method: 'POST' });
+  async pay(id: string, returnUrl?: string) {
+    const res = await apiRequest<PayResult>(`/bookings/${id}/pay`, {
+      method: 'POST',
+      body: JSON.stringify(returnUrl ? { return_url: returnUrl } : {}),
+    });
+    // Kursi berubah saat hold; paid/expire juga mempengaruhi ketersediaan
     TripService.invalidate();
-    return booking;
+    return res;
   },
 
   async cancel(id: string) {

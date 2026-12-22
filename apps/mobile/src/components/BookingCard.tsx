@@ -56,8 +56,8 @@ export default function BookingCard({
   routeName,
   now,
   onPress,
-}: Props & { now?: number }) {
-  const currentNow = now ?? Date.now();
+}: Props & { now: number }) {
+  const currentNow = now;
   const displayStatus = bookingDisplayStatus(b, currentNow);
   const meta = BOOKING_STATUS_META[displayStatus];
   const isHeld = displayStatus === 'held';

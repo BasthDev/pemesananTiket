@@ -1,0 +1,52 @@
+// Package gateway abstracts payment providers (Midtrans, Xendit, mock).
+// Implementasi baru cukup memenuhi interface Gateway lalu di-wire di router.
+package gateway
+
+import "context"
+
+// ChargeRequest adalah input minimal untuk membuat tagihan pembayaran.
+// Amount selalu dalam IDR dan HARUS berasal dari data server (booking.total_price),
+// jangan pernah dari payload client.
+type ChargeRequest struct {
+	OrderID       string
+	Amount        int
+	CustomerName  string
+	CustomerEmail string
+	ItemName      string
+	// FinishURL adalah URL yang dituju user setelah selesai bayar di halaman
+	// gateway (mis. deep link balik ke app). Kosong → default provider.
+	FinishURL string
+}
+
+// ChargeResult dikembalikan setelah gateway menerima charge.
+type ChargeResult struct {
+	OrderID     string
+	RedirectURL string // URL halaman pembayaran (Snap, VA, checkout)
+	Raw         []byte // response mentah gateway, disimpan untuk audit
+}
+
+// Gateway adalah kontrak yang harus dipenuhi provider pembayaran.
+type Gateway interface {
+	// Name mengembalikan identifier provider, mis. "midtrans".
+	Name() string
+	// CreateCharge membuat transaksi/tagihan di provider.
+	CreateCharge(ctx context.Context, req ChargeRequest) (*ChargeResult, error)
+}
+
+// Notification adalah payload webhook generik dari provider pembayaran.
+type Notification struct {
+	OrderID           string
+	StatusCode        string
+	GrossAmount       string
+	SignatureKey      string
+	TransactionStatus string
+	FraudStatus       string
+	PaymentType       string
+	TransactionID     string
+}
+
+// NotificationVerifier memvalidasi signature notifikasi webhook.
+// Diimplementasikan provider yang mendukung webhook (mis. *Midtrans).
+type NotificationVerifier interface {
+	VerifySignature(n *Notification) bool
+}

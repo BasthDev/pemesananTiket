@@ -57,6 +57,25 @@ type HoldBookingInput struct {
 	ReturnDepartureDate *string `json:"return_departure_date"`
 }
 
+// PaymentTransaction mencatat satu attempt pembayaran via gateway.
+// order_id = id transaksi ini (uuid), unik per attempt — aman untuk retry.
+type PaymentTransaction struct {
+	ID              string          `json:"id"`
+	BookingID       string          `json:"booking_id"`
+	UserID          string          `json:"user_id"`
+	OrderID         string          `json:"order_id"`
+	Method          string          `json:"method"`
+	ChannelOrderID  *string         `json:"channel_order_id"`
+	GrossAmount     int             `json:"gross_amount"`
+	FeeAmount       int             `json:"fee_amount"`
+	Status          string          `json:"status"` // pending|paid|failed|expired|refunded
+	PaymentURL      *string         `json:"payment_url"`
+	GatewayResponse json.RawMessage `json:"gateway_response"`
+	PaidAt          *time.Time      `json:"paid_at"`
+	CreatedAt       time.Time       `json:"created_at"`
+	UpdatedAt       time.Time       `json:"updated_at"`
+}
+
 func ParsePassengers(raw json.RawMessage) ([]Passenger, error) {
 	out := []Passenger{}
 	if len(raw) == 0 {

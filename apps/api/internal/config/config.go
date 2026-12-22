@@ -13,6 +13,10 @@ type Config struct {
 	SupabaseServiceKey   string
 	SupabaseAvatarBucket string
 	DatabaseURL          string
+
+	// Payment gateway (Midtrans Snap). Kosong = mode mock (pay langsung sukses).
+	MidtransServerKey string
+	MidtransIsProd    bool
 }
 
 func Load() *Config {
@@ -35,5 +39,7 @@ func Load() *Config {
 		SupabaseServiceKey:   os.Getenv("SUPABASE_SERVICE_ROLE_KEY"),
 		SupabaseAvatarBucket: bucket,
 		DatabaseURL:          os.Getenv("DATABASE_URL"),
+		MidtransServerKey:    os.Getenv("MIDTRANS_SERVER_KEY"),
+		MidtransIsProd:       os.Getenv("MIDTRANS_IS_PRODUCTION") == "true",
 	}
 }

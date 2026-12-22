@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { WebView } from 'react-native-webview';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Linking from 'expo-linking';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../../lib/auth';
@@ -18,61 +21,13 @@ import {
   HeaderBackButton,
   isHoldExpired,
   MorphingLoadingButton,
-  SectionTitle,
-  showPopup,
   SketchSpinner,
+  showPopup,
   type MorphButtonState,
 } from '../../components/app-ui';
 import { BookingService, type Booking } from '../../services/booking.service';
+import { markBookingFormReset } from '../../lib/bookingFormReset';
 import { TripService, type FerryRoute } from '../../services/trip.service';
-
-interface PayMethod {
-  id: string;
-  label: string;
-  desc: string;
-  icon: keyof typeof Ionicons.glyphMap;
-}
-
-interface MethodGroup {
-  title: string;
-  methods: PayMethod[];
-}
-
-const METHOD_GROUPS: MethodGroup[] = [
-  {
-    title: 'QRIS & E-Wallet',
-    methods: [
-      { id: 'qris', label: 'QRIS', desc: 'Scan dari m-banking / e-wallet', icon: 'qr-code-outline' },
-      { id: 'gopay', label: 'GoPay', desc: 'Saldo GoPay', icon: 'phone-portrait-outline' },
-      { id: 'ovo', label: 'OVO', desc: 'Saldo OVO', icon: 'phone-portrait-outline' },
-      { id: 'dana', label: 'DANA', desc: 'Saldo DANA', icon: 'phone-portrait-outline' },
-      { id: 'shopeepay', label: 'ShopeePay', desc: 'Saldo ShopeePay', icon: 'phone-portrait-outline' },
-    ],
-  },
-  {
-    title: 'Virtual Account',
-    methods: [
-      { id: 'va_bca', label: 'BCA Virtual Account', desc: 'm-BCA / ATM / KlikBCA', icon: 'business-outline' },
-      { id: 'va_mandiri', label: 'Mandiri Virtual Account', desc: 'Livin\' / ATM Mandiri', icon: 'business-outline' },
-      { id: 'va_bri', label: 'BRI Virtual Account', desc: 'BRImo / ATM BRI', icon: 'business-outline' },
-      { id: 'va_bni', label: 'BNI Virtual Account', desc: 'BNI Mobile / ATM BNI', icon: 'business-outline' },
-      { id: 'va_permata', label: 'Permata Virtual Account', desc: 'm-Permata / ATM Permata', icon: 'business-outline' },
-    ],
-  },
-  {
-    title: 'Gerai Retail',
-    methods: [
-      { id: 'indomaret', label: 'Indomaret', desc: 'Bayar di kasir Indomaret', icon: 'storefront-outline' },
-      { id: 'alfamart', label: 'Alfamart', desc: 'Bayar di kasir Alfamart', icon: 'storefront-outline' },
-    ],
-  },
-  {
-    title: 'Kartu Kredit / Debit',
-    methods: [
-      { id: 'card', label: 'Kartu Kredit / Debit', desc: 'Visa, Mastercard, JCB', icon: 'card-outline' },
-    ],
-  },
-];
 
 function formatDate(iso: string): string {
   const d = new Date(`${iso}T00:00:00`);
@@ -99,8 +54,8 @@ export default function PaymentScreen() {
   const [booking, setBooking] = useState<Booking | null>(null);
   const [routes, setRoutes] = useState<FerryRoute[]>([]);
   const [loading, setLoading] = useState(true);
-  const [methodId, setMethodId] = useState<string | null>(null);
   const [payState, setPayState] = useState<MorphButtonState>('idle');
+  const [snapUrl, setSnapUrl] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const isMountedRef = useRef(true);
 
@@ -155,30 +110,83 @@ export default function PaymentScreen() {
   const retSailing = booking?.return_sailing_id
     ? allSchedules.find((s) => s.id === booking.return_sailing_id) ?? null
     : null;
-  const selected = METHOD_GROUPS.flatMap((g) => g.methods).find(
-    (m) => m.id === methodId,
-  );
   const expired = booking ? isHoldExpired(booking, now) : false;
   const canPay =
-    !!booking && booking.status === 'held' && !expired && !!methodId && payState === 'idle';
+    !!booking && booking.status === 'held' && !expired && payState === 'idle';
 
   const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const finishPaid = async (paidBooking: Booking) => {
+    setPayState('success');
+    await waitMs(950);
+    if (!isMountedRef.current) return;
+    showPopup({
+      type: 'success',
+      title: 'Pembayaran berhasil',
+      message: 'E-tiket tersedia di detail pemesanan',
+    });
+    markBookingFormReset();
+    router.replace({ pathname: '/booking/[id]', params: { id: paidBooking.id } });
+  };
+
+  // Setelah Snap dibuka, webhook gateway menandai booking 'paid'.
+  // Poll sampai paid / booking tidak lagi 'held' / timeout.
+  const pollUntilPaid = async (bookingId: string): Promise<Booking | null> => {
+    const deadline = Date.now() + 120_000;
+    while (Date.now() < deadline) {
+      await waitMs(2000);
+      try {
+        const b = await BookingService.get(bookingId);
+        if (b.status === 'paid') return b;
+        if (b.status !== 'held') return null;
+      } catch {
+        // network error — coba lagi sampai deadline
+      }
+    }
+    return null;
+  };
 
   const handlePay = async () => {
     if (!booking || !canPay) return;
     setPayState('loading');
     try {
-      await BookingService.pay(booking.id);
+      // Deep link balik ke app setelah user selesai di halaman Snap.
+      // Di Expo Go → exp://..., di dev build → mobile://payment/done.
+      const returnUrl = Linking.createURL('/payment/done');
+      const res = await BookingService.pay(booking.id, returnUrl);
       if (!isMountedRef.current) return;
-      setPayState('success');
-      await waitMs(950);
-      if (!isMountedRef.current) return;
-      showPopup({
-        type: 'success',
-        title: 'Pembayaran berhasil',
-        message: 'E-tiket tersedia di detail pemesanan',
-      });
-      router.replace({ pathname: '/booking/[id]', params: { id: booking.id } });
+
+      if (res.mode === 'paid' && res.booking) {
+        await finishPaid(res.booking);
+        return;
+      }
+
+      if (res.mode === 'redirect' && res.redirect_url) {
+        // Buka Snap DI DALAM app (WebView), bukan browser eksternal.
+        setSnapUrl(res.redirect_url);
+        setPayState('idle');
+        const paid = await pollUntilPaid(booking.id);
+        if (!isMountedRef.current) return;
+        if (paid) {
+          setSnapUrl(null);
+          await finishPaid(paid);
+          return;
+        }
+
+        // Belum terkonfirmasi — refresh status booking.
+        const latest = await BookingService.get(booking.id).catch(() => null);
+        if (!isMountedRef.current) return;
+        if (latest) setBooking(latest);
+        showPopup({
+          type: 'info',
+          title: 'Menunggu pembayaran',
+          message:
+            'Pembayaran belum terkonfirmasi. Selesaikan di halaman pembayaran atau cek lagi nanti.',
+        });
+        return;
+      }
+
+      setPayState('idle');
     } catch (e) {
       if (!isMountedRef.current) return;
       showPopup({
@@ -304,65 +312,52 @@ export default function PaymentScreen() {
         </FadeSlideIn>
 
         <FadeSlideIn beginY={14} delay={60}>
-          <SectionTitle>Pilih Metode Pembayaran</SectionTitle>
-          {METHOD_GROUPS.map((group, gi) => (
-            <View key={group.title} style={styles.groupWrap}>
-              <Text style={styles.groupTitle}>{group.title}</Text>
-              <View style={styles.groupCard}>
-                {group.methods.map((m, mi) => {
-                  const active = methodId === m.id;
-                  return (
-                    <Pressable
-                      key={m.id}
-                      onPress={() => setMethodId(m.id)}
-                      style={[
-                        styles.methodRow,
-                        mi > 0 && styles.methodDivider,
-                        active && styles.methodRowActive,
-                      ]}
-                    >
-                      <View
-                        style={[styles.methodIcon, active && styles.methodIconActive]}
-                      >
-                        <Ionicons
-                          name={m.icon}
-                          size={18}
-                          color={active ? Colors.surfaceWhite : Colors.primary}
-                        />
-                      </View>
-                      <View style={styles.methodInfo}>
-                        <Text
-                          style={[
-                            styles.methodLabel,
-                            active && styles.methodLabelActive,
-                          ]}
-                        >
-                          {m.label}
-                        </Text>
-                        <Text style={styles.methodDesc}>{m.desc}</Text>
-                      </View>
-                      <View
-                        style={[styles.radio, active && styles.radioActive]}
-                      >
-                        {active ? <View style={styles.radioDot} /> : null}
-                      </View>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          ))}
-          {selected ? (
-            <View style={styles.noteCard}>
-              <Ionicons name="information-circle-outline" size={18} color={Colors.primary} />
-              <Text style={styles.noteText}>
-                Mode demo — pilih {selected.label} lalu tekan tombol bayar untuk
-                mensimulasikan pembayaran.
-              </Text>
-            </View>
-          ) : null}
+          <View style={styles.noteCard}>
+            <Ionicons name="shield-checkmark-outline" size={18} color={Colors.primary} />
+            <Text style={styles.noteText}>
+              Pembayaran diproses oleh Midtrans — pilih metode apa pun di halaman
+              pembayaran (QRIS, e-wallet, VA, kartu). Tiket otomatis aktif setelah
+              pembayaran terkonfirmasi.
+            </Text>
+          </View>
         </FadeSlideIn>
       </ScrollView>
+
+      <Modal
+        visible={!!snapUrl}
+        animationType="slide"
+        onRequestClose={() => setSnapUrl(null)}
+      >
+        <View style={styles.webviewWrap}>
+          <View style={styles.webviewHeader}>
+            <Pressable
+              onPress={() => setSnapUrl(null)}
+              style={styles.webviewClose}
+              hitSlop={8}
+            >
+              <Ionicons name="close" size={22} color={Colors.darkNavy} />
+            </Pressable>
+            <Text style={styles.webviewTitle}>Pembayaran</Text>
+            <View style={styles.webviewClose} />
+          </View>
+          {snapUrl ? (
+            <WebView
+              source={{ uri: snapUrl }}
+              style={styles.webview}
+              originWhitelist={['http://*', 'https://*']}
+              onShouldStartLoadWithRequest={(req) => {
+                // Deep link balik ke app (mobile:// / exp://) → tutup WebView.
+                // Polling status booking tetap berjalan di background.
+                if (!/^https?:\/\//i.test(req.url)) {
+                  setSnapUrl(null);
+                  return false;
+                }
+                return true;
+              }}
+            />
+          ) : null}
+        </View>
+      </Modal>
 
       <View style={styles.bottomBar}>
         <MorphingLoadingButton
@@ -379,8 +374,10 @@ export default function PaymentScreen() {
           disabled={!canPay}
           height={54}
         />
-        {!methodId && !expired ? (
-          <Text style={styles.payHint}>Pilih metode pembayaran untuk melanjutkan</Text>
+        {!expired && booking.total_price > 0 ? (
+          <Text style={styles.payHint}>
+            Kamu akan memilih metode pembayaran di halaman Midtrans
+          </Text>
         ) : null}
       </View>
     </LinearGradient>
@@ -496,79 +493,34 @@ const styles = StyleSheet.create({
     fontWeight: FontWeight.semibold,
     color: Colors.primary,
   },
-  groupWrap: {
-    marginBottom: 4,
+  webviewWrap: {
+    flex: 1,
+    backgroundColor: Colors.backgroundLight,
   },
-  groupTitle: {
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.semibold,
-    color: Colors.textSecondary,
-    marginBottom: 8,
-  },
-  groupCard: {
-    backgroundColor: Colors.surfaceWhite,
-    borderRadius: Radius.xl,
-    borderWidth: 1,
-    borderColor: Colors.borderCard,
-    overflow: 'hidden',
-  },
-  methodRow: {
+  webviewHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    padding: Spacing.md,
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.md,
+    paddingTop: 52,
+    paddingBottom: Spacing.sm,
+    backgroundColor: Colors.surfaceWhite,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.borderLight,
   },
-  methodRowActive: {
-    backgroundColor: Colors.primarySoft,
-  },
-  methodDivider: {
-    borderTopWidth: 1,
-    borderTopColor: Colors.borderLight,
-  },
-  methodIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.primarySoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  methodIconActive: {
-    backgroundColor: Colors.primary,
-  },
-  methodInfo: {
-    flex: 1,
-  },
-  methodLabel: {
+  webviewTitle: {
     fontSize: FontSize.lg,
     fontWeight: FontWeight.semibold,
     color: Colors.darkNavy,
   },
-  methodLabelActive: {
-    color: Colors.primary,
-  },
-  methodDesc: {
-    fontSize: FontSize.sm,
-    color: Colors.textSecondary,
-    marginTop: 1,
-  },
-  radio: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
-    borderColor: Colors.borderCard,
+  webviewClose: {
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  radioActive: {
-    borderColor: Colors.primary,
-  },
-  radioDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: Colors.primary,
+  webview: {
+    flex: 1,
   },
   noteCard: {
     flexDirection: 'row',

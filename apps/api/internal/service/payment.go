@@ -1,0 +1,230 @@
+package service
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"nyx-project/api/internal/domain"
+	"nyx-project/api/internal/gateway"
+	"nyx-project/api/internal/repository"
+)
+
+// PayResult adalah response endpoint POST /bookings/{id}/pay.
+// Mode "paid" = langsung lunas (tiket gratis / gateway mock).
+// Mode "redirect" = client harus membuka RedirectURL (halaman pembayaran gateway).
+type PayResult struct {
+	Mode        string          `json:"mode"`
+	Booking     *domain.Booking `json:"booking,omitempty"`
+	RedirectURL string          `json:"redirect_url,omitempty"`
+	PaymentID   string          `json:"payment_id,omitempty"`
+	ExpiresAt   *time.Time      `json:"expires_at,omitempty"`
+}
+
+type PaymentService struct {
+	db         *pgxpool.Pool
+	bookings   *repository.BookingRepository
+	payments   *repository.PaymentRepository
+	bookingSvc *BookingService
+	gw         gateway.Gateway              // nil = mode mock/legacy (langsung paid)
+	verifier   gateway.NotificationVerifier // nil = webhook nonaktif
+}
+
+func NewPaymentService(
+	db *pgxpool.Pool,
+	bookings *repository.BookingRepository,
+	payments *repository.PaymentRepository,
+	bookingSvc *BookingService,
+	gw gateway.Gateway,
+) *PaymentService {
+	var verifier gateway.NotificationVerifier
+	if gw != nil {
+		if v, ok := gw.(gateway.NotificationVerifier); ok {
+			verifier = v
+		}
+	}
+	return &PaymentService{
+		db: db, bookings: bookings, payments: payments,
+		bookingSvc: bookingSvc, gw: gw, verifier: verifier,
+	}
+}
+
+func newOrderID() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}
+
+// CreateCharge memulai pembayaran untuk booking yang sedang 'held'.
+// PENTING: gross amount SELALU dari booking.total_price (dihitung server
+// saat hold), tidak pernah dari input client.
+func (s *PaymentService) CreateCharge(ctx context.Context, userID, customerEmail, bookingID, returnURL string) (*PayResult, error) {
+	b, err := s.bookings.GetByID(ctx, bookingID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if b == nil {
+		return nil, ErrNotFound
+	}
+	if b.Status != domain.BookingHeld || b.PaymentExpiresAt.Before(time.Now()) {
+		return nil, ErrInvalidState
+	}
+
+	// Tiket gratis (dilunasi poin) atau gateway mock → langsung paid.
+	if b.TotalPrice <= 0 || s.gw == nil {
+		paid, err := s.bookingSvc.PayBooking(ctx, userID, bookingID)
+		if err != nil {
+			return nil, err
+		}
+		return &PayResult{Mode: "paid", Booking: paid}, nil
+	}
+
+	orderID, err := newOrderID()
+	if err != nil {
+		return nil, err
+	}
+	custName := "NYX Customer"
+	if len(b.Passengers) > 0 && b.Passengers[0].Name != "" {
+		custName = b.Passengers[0].Name
+	}
+
+	txRow, err := s.payments.Create(ctx, s.db, &domain.PaymentTransaction{
+		BookingID:       b.ID,
+		UserID:          userID,
+		OrderID:         orderID,
+		Method:          s.gw.Name(),
+		GrossAmount:     b.TotalPrice, // server-side price, never client input
+		GatewayResponse: json.RawMessage(`{}`),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := s.gw.CreateCharge(ctx, gateway.ChargeRequest{
+		OrderID:       orderID,
+		Amount:        b.TotalPrice,
+		CustomerName:  custName,
+		CustomerEmail: customerEmail,
+		ItemName:      fmt.Sprintf("Tiket Ferry %s", b.RouteID),
+		FinishURL:     returnURL,
+	})
+	if err != nil {
+		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "failed", nil)
+		return nil, fmt.Errorf("gateway: %w", err)
+	}
+
+	if err := s.payments.AttachResult(ctx, s.db, txRow.ID, &res.RedirectURL, res.Raw); err != nil {
+		return nil, err
+	}
+
+	return &PayResult{
+		Mode:        "redirect",
+		RedirectURL: res.RedirectURL,
+		PaymentID:   txRow.ID,
+		ExpiresAt:   &b.PaymentExpiresAt,
+	}, nil
+}
+
+// HandleNotification memproses webhook payment gateway.
+// Idempotent: notifikasi duplikat tidak dobel-mark paid / dobel poin.
+func (s *PaymentService) HandleNotification(ctx context.Context, n *gateway.Notification) error {
+	if s.verifier == nil {
+		return errors.New("webhook tidak didukung provider aktif")
+	}
+	if !s.verifier.VerifySignature(n) {
+		return errors.New("signature webhook tidak valid")
+	}
+
+	txRow, err := s.payments.GetByOrderID(ctx, n.OrderID)
+	if err != nil {
+		return err
+	}
+	if txRow == nil {
+		return ErrNotFound
+	}
+	if txRow.Status == "paid" {
+		return nil // sudah diproses — abaikan duplikat
+	}
+
+	// Anti-tamper: gross_amount di notifikasi harus cocok dengan tagihan server.
+	if gross, err := strconv.ParseFloat(n.GrossAmount, 64); err == nil {
+		if int(gross) != txRow.GrossAmount {
+			return errors.New("gross_amount tidak cocok")
+		}
+	}
+
+	var channelID *string
+	if n.TransactionID != "" {
+		channelID = &n.TransactionID
+	}
+
+	switch n.TransactionStatus {
+	case "settlement":
+		return s.settle(ctx, txRow, channelID)
+	case "capture":
+		if n.FraudStatus == "accept" {
+			return s.settle(ctx, txRow, channelID)
+		}
+		return s.payments.MarkStatus(ctx, s.db, txRow.ID, "pending", channelID)
+	case "pending":
+		return s.payments.MarkStatus(ctx, s.db, txRow.ID, "pending", channelID)
+	case "deny", "cancel":
+		return s.payments.MarkStatus(ctx, s.db, txRow.ID, "failed", channelID)
+	case "expire":
+		return s.payments.MarkStatus(ctx, s.db, txRow.ID, "expired", channelID)
+	case "refund":
+		return s.payments.MarkStatus(ctx, s.db, txRow.ID, "refunded", channelID)
+	default:
+		return nil // status tidak dikenal — abaikan agar gateway tidak retry-loop
+	}
+}
+
+// settle menandai booking paid (idempotent) + transaksi paid.
+// Pembayaran yang datang setelah hold expired tetap memicu revive
+// (SettleLatePaid me-reserve kursi). Kalau kursi sudah habis atau booking
+// dibatalkan user, uang tetap tercatat 'paid' di payment_transactions dan
+// wajib di-refund manual — webhook tetap return sukses agar Midtrans
+// tidak retry-loop.
+func (s *PaymentService) settle(ctx context.Context, txRow *domain.PaymentTransaction, channelID *string) error {
+	_, err := s.bookingSvc.PayBooking(ctx, txRow.UserID, txRow.BookingID)
+	if err != nil {
+		if errors.Is(err, ErrInvalidState) {
+			b, gerr := s.bookings.GetByID(ctx, txRow.BookingID, txRow.UserID)
+			if gerr != nil {
+				return gerr
+			}
+			if b != nil {
+				switch b.Status {
+				case domain.BookingPaid:
+					return s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID)
+				case domain.BookingExpired:
+					// Uang masuk setelah tiket kedaluwarsa — coba revive.
+					if _, rerr := s.bookingSvc.SettleLatePaid(ctx, txRow.UserID, txRow.BookingID); rerr == nil {
+						return s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID)
+					} else if errors.Is(rerr, ErrSoldOut) || errors.Is(rerr, ErrInvalidClass) {
+						log.Printf("payment %s: booking %s expired & seats unavailable — REFUND REQUIRED", txRow.OrderID, txRow.BookingID)
+						return s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID)
+					} else {
+						return rerr
+					}
+				default:
+					// cancelled/dll — uang masuk tapi tiket batal: refund manual.
+					log.Printf("payment %s: booking %s status=%s — REFUND REQUIRED", txRow.OrderID, txRow.BookingID, b.Status)
+					return s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID)
+				}
+			}
+		}
+		return err
+	}
+	return s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID)
+}

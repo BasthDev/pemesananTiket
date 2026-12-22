@@ -386,6 +386,110 @@ func (s *BookingService) PayBooking(ctx context.Context, userID, bookingID strin
 	return b, nil
 }
 
+// SettleLatePaid menangani pembayaran gateway yang masuk SETELAH hold
+// 10 menit kedaluwarsa: kursi sempat dilepas, jadi di-reserve ulang secara
+// atomik. Kalau kursi sudah diambil orang → ErrSoldOut (pemanggil wajib
+// refund manual — uang sudah masuk tapi tiket tidak bisa dipenuhi).
+func (s *BookingService) SettleLatePaid(ctx context.Context, userID, bookingID string) (*domain.Booking, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	b, err := s.bookings.GetByIDForUpdateTx(ctx, tx, bookingID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if b == nil {
+		return nil, ErrNotFound
+	}
+	if b.Status == domain.BookingPaid {
+		return b, nil // idempotent
+	}
+	if b.Status != domain.BookingExpired {
+		return nil, ErrInvalidState
+	}
+
+	// Lock sailings sorted (anti-deadlock), sama seperti HoldBooking.
+	rawIDs := []string{b.SailingID}
+	if b.ReturnSailingID != nil {
+		rawIDs = append(rawIDs, *b.ReturnSailingID)
+	}
+	sailingIDs := uniqueSortedIDs(rawIDs...)
+	sailings := make(map[string]*domain.Sailing, len(sailingIDs))
+	for _, sid := range sailingIDs {
+		sl, err := s.trips.GetSailingForUpdate(ctx, tx, sid)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, ErrNotFound
+			}
+			return nil, err
+		}
+		sailings[sid] = sl
+	}
+
+	// Expire hold stale lain di sailing yang sama + restore kursinya dulu.
+	for _, sid := range sailingIDs {
+		expired, err := s.bookings.ExpireStaleHolds(ctx, tx, sid)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.restoreReleasedBookings(ctx, tx, expired); err != nil {
+			return nil, err
+		}
+	}
+
+	reserve := func(sl *domain.Sailing) error {
+		if _, ok := sl.CapacityTotal[b.Class]; !ok {
+			if _, okCap := sl.Capacity[b.Class]; !okCap {
+				return ErrInvalidClass
+			}
+		}
+		ok, err := s.trips.ReserveSeats(ctx, tx, sl.ID, b.Class, b.Qty)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrSoldOut
+		}
+		return nil
+	}
+	if err := reserve(sailings[b.SailingID]); err != nil {
+		return nil, err
+	}
+	if b.ReturnSailingID != nil {
+		if err := reserve(sailings[*b.ReturnSailingID]); err != nil {
+			return nil, err
+		}
+	}
+
+	ok, err := s.bookings.MarkRevivedPaid(ctx, tx, bookingID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, ErrInvalidState
+	}
+
+	if b.TotalPrice > 0 {
+		earned := b.TotalPrice / pointsPerIDR
+		if earned > 0 {
+			bookingIDStr := b.ID
+			if err := s.points.ApplyDelta(ctx, tx, userID, earned,
+				"earn_purchase", &bookingIDStr, nil,
+				fmt.Sprintf("Poin dari pembelian tiket %s", b.RouteID)); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return s.bookings.GetByID(ctx, bookingID, userID)
+}
+
 // CancelBooking atomically transitions a held booking to cancelled and restores
 // its seats back to sailings.capacity exactly once, even under concurrent calls.
 func (s *BookingService) CancelBooking(ctx context.Context, userID, bookingID string) (*domain.Booking, error) {

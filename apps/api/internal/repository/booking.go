@@ -212,6 +212,35 @@ func (r *BookingRepository) MarkPaid(ctx context.Context, tx pgx.Tx, id, userID 
 	return tag.RowsAffected() == 1, nil
 }
 
+// GetByIDForUpdateTx membaca booking dengan row lock (SELECT ... FOR UPDATE)
+// di dalam tx — dipakai settle late-payment agar revive tidak balapan.
+func (r *BookingRepository) GetByIDForUpdateTx(ctx context.Context, tx pgx.Tx, id, userID string) (*domain.Booking, error) {
+	b, err := scanBooking(tx.QueryRow(ctx, `
+		SELECT `+bookingCols+` FROM public.bookings WHERE id = $1 AND user_id = $2 FOR UPDATE
+	`, id, userID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// MarkRevivedPaid transisi expired -> paid untuk pembayaran gateway yang
+// datang setelah hold kedaluwarsa (late settlement).
+func (r *BookingRepository) MarkRevivedPaid(ctx context.Context, tx pgx.Tx, id, userID string) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		UPDATE public.bookings
+		SET status = 'paid', paid_at = NOW(), updated_at = NOW()
+		WHERE id = $1 AND user_id = $2 AND status = 'expired'
+	`, id, userID)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 // MarkCancelled atomically transitions held -> cancelled inside a tx.
 // Returns non-nil only for the single winning transaction that transitioned it,
 // guaranteeing seats can never be restored twice under concurrent cancels/expires.

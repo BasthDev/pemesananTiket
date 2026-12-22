@@ -281,7 +281,7 @@ export default function PesanScreen() {
 
   useEffect(() => {
     let cancelled = false;
-    void refreshRoutes(false);
+    void Promise.resolve().then(() => refreshRoutes(false));
     void Promise.resolve().then(refreshRedemptions);
     PromotionService.list()
       .then((list: Promo[]) => {
@@ -298,11 +298,13 @@ export default function PesanScreen() {
     const incoming = params.routeId;
     if (!incoming) return;
     if (routes.length > 0 && !routes.some((r) => r.id === incoming)) return;
-    setRouteId((prev) => {
-      if (prev === incoming) return prev;
-      setDepSchedule(null);
-      setRetSchedule(null);
-      return incoming;
+    void Promise.resolve().then(() => {
+      setRouteId((prev) => {
+        if (prev === incoming) return prev;
+        setDepSchedule(null);
+        setRetSchedule(null);
+        return incoming;
+      });
     });
   }, [params.routeId, routes]);
 
