@@ -102,6 +102,21 @@ func (s *PaymentService) CreateCharge(ctx context.Context, userID, customerEmail
 		return &PayResult{Mode: "paid", Booking: paid}, nil
 	}
 
+	// Resume: kalau masih ada charge pending yang sudah punya Snap URL,
+	// kembalikan URL yang sama — user cukup buka ulang halaman Snap,
+	// tidak membuat order_id baru. Berlaku juga setelah app restart
+	// karena state-nya di server, bukan di client.
+	if existing, err := s.payments.GetLatestPendingByBooking(ctx, b.ID); err == nil &&
+		existing != nil && existing.PaymentURL != nil && *existing.PaymentURL != "" {
+		return &PayResult{
+			Mode:        "redirect",
+			RedirectURL: *existing.PaymentURL,
+			OrderID:     existing.OrderID,
+			PaymentID:   existing.ID,
+			ExpiresAt:   &b.PaymentExpiresAt,
+		}, nil
+	}
+
 	orderID, err := newOrderID()
 	if err != nil {
 		return nil, err
