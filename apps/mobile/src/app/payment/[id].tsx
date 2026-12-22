@@ -24,7 +24,7 @@ import {
   bookingDisplayStatus,
   isHoldExpired,
   MorphingLoadingButton,
-  SketchSpinner,
+  LoadingView,
   showPopup,
   type MorphButtonState,
 } from '../../components/app-ui';
@@ -265,9 +265,7 @@ export default function PaymentScreen() {
 
   if (!ready || !session || loading) {
     return (
-      <View style={styles.center}>
-        <SketchSpinner size={36} color={Colors.primary} />
-      </View>
+      <LoadingView />
     );
   }
 

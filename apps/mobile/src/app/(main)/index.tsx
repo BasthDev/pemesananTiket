@@ -25,7 +25,7 @@ import {
   isHoldExpired,
   SectionTitle,
   showPopup,
-  SketchSpinner,
+  LoadingView,
   SnapCardSlider,
 } from '../../components/app-ui';
 import {
@@ -207,9 +207,7 @@ export default function HomeScreen() {
 
   if (!ready || !session) {
     return (
-      <View style={styles.center}>
-        <SketchSpinner size={36} color={Colors.primary} />
-      </View>
+      <LoadingView />
     );
   }
 

@@ -10,7 +10,7 @@ import {
   FadeSlideIn,
   HeaderBackButton,
   showPopup,
-  SketchSpinner,
+  LoadingView,
 } from '../../components/app-ui';
 import {
   PromotionService,
@@ -97,9 +97,7 @@ export default function PromoDetailScreen() {
 
   if (!ready || !session || loading) {
     return (
-      <View style={styles.center}>
-        <SketchSpinner size={36} color={Colors.primary} />
-      </View>
+      <LoadingView />
     );
   }
 

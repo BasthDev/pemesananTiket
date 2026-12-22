@@ -10,7 +10,7 @@ import {
   BannerCard,
   FadeSlideIn,
   HeaderBackButton,
-  SketchSpinner,
+  LoadingView,
 } from '../../components/app-ui';
 import { PromotionService, type Promo } from '../../services/promotion.service';
 
@@ -58,9 +58,7 @@ export default function PromoListScreen() {
 
   if (!ready || !session || promos === null) {
     return (
-      <View style={styles.center}>
-        <SketchSpinner size={36} color={Colors.primary} />
-      </View>
+      <LoadingView />
     );
   }
 

@@ -25,7 +25,7 @@ import {
   isHoldExpired,
   SectionTitle,
   showPopup,
-  SketchSpinner,
+  LoadingView,
 } from '../../components/app-ui';
 import { BookingService, prewarmPayment, type Booking } from '../../services/booking.service';
 import { TripService, type FerryRoute } from '../../services/trip.service';
@@ -140,9 +140,7 @@ export default function BookingDetailScreen() {
 
   if (!ready || !session || loading) {
     return (
-      <View style={styles.center}>
-        <SketchSpinner size={36} color={Colors.primary} />
-      </View>
+      <LoadingView />
     );
   }
 

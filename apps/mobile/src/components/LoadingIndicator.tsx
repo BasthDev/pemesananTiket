@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
     Easing,
     useAnimatedStyle,
@@ -7,6 +8,7 @@ import Animated, {
     withTiming,
 } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
+import { Colors } from '../lib/theme';
 
 export function SketchSpinner({
     size = 32,
@@ -58,3 +60,31 @@ export function SketchSpinner({
         </Animated.View>
     );
 }
+
+// LoadingView mengisi SELURUH parent (absoluteFill) lalu center spinner
+// secara horizontal & vertical — spinner selalu di titik tengah layar
+// berapapun tinggi konten di sekitarnya. Pakai sebagai root early-return
+// atau elemen paling luar; jangan taruh di dalam ScrollView.
+export function LoadingView({
+    size = 36,
+    color = Colors.primary,
+    backgroundColor = Colors.backgroundLight,
+}: {
+    size?: number;
+    color?: string;
+    backgroundColor?: string;
+}) {
+    return (
+        <View style={[styles.loadingWrap, { backgroundColor }]}>
+            <SketchSpinner size={size} color={color} />
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    loadingWrap: {
+        ...StyleSheet.absoluteFill,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+});

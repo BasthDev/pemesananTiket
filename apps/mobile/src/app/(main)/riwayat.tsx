@@ -12,7 +12,7 @@ import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius } from '../../lib/theme';
 import Animated, { useAnimatedScrollHandler } from 'react-native-reanimated';
 import { tabBarOnScroll } from '../../lib/tabBarScroll';
-import { BookingCard, FadeSlideIn, SketchSpinner } from '../../components/app-ui';
+import { BookingCard, FadeSlideIn, LoadingView } from '../../components/app-ui';
 import { BookingService, type Booking } from '../../services/booking.service';
 import { TripService } from '../../services/trip.service';
 
@@ -90,6 +90,10 @@ export default function RiwayatScreen() {
     return () => clearInterval(timer);
   }, [isFocused, bookings, load]);
 
+  if (bookings === null) {
+    return <LoadingView />;
+  }
+
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.flex}>
       <Animated.ScrollView
@@ -106,11 +110,7 @@ export default function RiwayatScreen() {
           />
         }
       >
-        {bookings === null ? (
-          <View style={styles.loader}>
-            <SketchSpinner size={36} color={Colors.primary} />
-          </View>
-        ) : bookings.length === 0 ? (
+        {bookings.length === 0 ? (
           <FadeSlideIn beginY={14} active={isFocused} style={styles.emptyWrap}>
             <View style={styles.empty}>
               <View style={styles.emptyIcon}>

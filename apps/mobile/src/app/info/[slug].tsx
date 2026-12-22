@@ -6,7 +6,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../../lib/auth';
 import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
-import { FadeSlideIn, HeaderBackButton, SketchSpinner } from '../../components/app-ui';
+import { FadeSlideIn, HeaderBackButton, LoadingView } from '../../components/app-ui';
 
 interface InfoBlock {
   heading?: string;
@@ -137,9 +137,7 @@ export default function InfoScreen() {
 
   if (!ready || !session) {
     return (
-      <View style={styles.center}>
-        <SketchSpinner size={36} color={Colors.primary} />
-      </View>
+      <LoadingView />
     );
   }
 
