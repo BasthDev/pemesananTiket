@@ -14,6 +14,26 @@ import {
 } from '../../components/app-ui';
 import { PromotionService, type Promo } from '../../services/promotion.service';
 
+// Ringkasan benefit + mode + stok dalam satu baris sub-judul kartu.
+function promoBadge(p: Promo): string {
+  const parts: string[] = [];
+  if (p.benefit_type === 'discount' && p.discount_value) {
+    parts.push(
+      p.discount_type === 'percent'
+        ? `Diskon ${p.discount_value}%`
+        : `Diskon ${p.discount_value.toLocaleString('id-ID')}`,
+    );
+  } else {
+    parts.push('Tiket gratis');
+  }
+  if (p.redeem_mode === 'claim') parts.push('Klaim gratis');
+  else parts.push('Pakai poin');
+  if (p.stock_remaining !== undefined) {
+    parts.push(p.stock_remaining > 0 ? `Sisa ${p.stock_remaining}` : 'Habis');
+  }
+  return parts.join(' • ');
+}
+
 export default function PromoListScreen() {
   const { ready, session } = useAuth();
   const [promos, setPromos] = useState<Promo[] | null>(null);
@@ -92,7 +112,7 @@ export default function PromoListScreen() {
               <BannerCard
                 tag={promo.tag}
                 title={promo.title}
-                sub={promo.sub}
+                sub={promoBadge(promo)}
                 image={promo.image}
                 onPress={() =>
                   router.push({ pathname: '/promo/[id]', params: { id: promo.id } })

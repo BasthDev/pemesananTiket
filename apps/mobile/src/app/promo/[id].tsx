@@ -48,7 +48,10 @@ export default function PromoDetailScreen() {
       .then((p) => {
         if (cancelled) return;
         setPromo(p);
-        const first = REDEEM_CLASSES.find((c) => p?.point_costs?.[c]);
+        const isClaim = p?.redeem_mode === 'claim';
+        const first =
+          REDEEM_CLASSES.find((c) => (p?.point_costs?.[c] ?? 0) > 0) ??
+          (isClaim ? REDEEM_CLASSES[0] : null);
         setRedeemClass(first ?? null);
       })
       .catch(() => {
@@ -67,11 +70,29 @@ export default function PromoDetailScreen() {
     };
   }, [ready, session, id]);
 
+  const isClaim = promo?.redeem_mode === 'claim';
+  const soldOut = promo?.stock_remaining === 0;
   const redeemCosts = promo
-    ? REDEEM_CLASSES.filter((c) => (promo.point_costs?.[c] ?? 0) > 0)
+    ? isClaim
+      ? REDEEM_CLASSES
+      : REDEEM_CLASSES.filter((c) => (promo.point_costs?.[c] ?? 0) > 0)
     : [];
-  const redeemCost = promo && redeemClass ? promo.point_costs[redeemClass] : 0;
+  const redeemCost =
+    promo && redeemClass && !isClaim ? promo.point_costs[redeemClass] : 0;
   const voucherDays = promo?.redeem_validity_days ?? 30;
+  const benefitLabel = !promo
+    ? ''
+    : promo.benefit_type === 'discount' && promo.discount_value
+      ? promo.discount_type === 'percent'
+        ? `Diskon ${promo.discount_value}%`
+        : `Diskon Rp${promo.discount_value.toLocaleString('id-ID')}`
+      : 'Tiket gratis';
+  const stockLabel =
+    promo?.stock_remaining !== undefined
+      ? promo.stock_remaining > 0
+        ? `Sisa ${promo.stock_remaining} voucher`
+        : 'Voucher telah habis'
+      : 'Tanpa batas';
 
   const formatPeriod = (iso: string) =>
     new Date(iso).toLocaleDateString('id-ID', {
@@ -96,7 +117,7 @@ export default function PromoDetailScreen() {
   const classLabel = redeemCosts.length > 0 ? redeemCosts.join(', ') : '—';
 
   const handleRedeem = async () => {
-    if (!promo || !redeemClass || redeemCost <= 0 || redeeming) return;
+    if (!promo || !redeemClass || (!isClaim && redeemCost <= 0) || redeeming || soldOut) return;
     setRedeeming(true);
     try {
       await PromotionService.redeem(promo.id, redeemClass);
@@ -104,8 +125,10 @@ export default function PromoDetailScreen() {
       setPointsBalance(myPoints.balance);
       showPopup({
         type: 'success',
-        title: 'Kupon Diterbitkan',
-        message: `Tiket ${redeemClass} gratis berlaku ${voucherDays} hari. Gunakan saat memesan tiket di tab Pesan.`,
+        title: isClaim ? 'Kupon Didapat' : 'Kupon Diterbitkan',
+        message: isClaim
+          ? `Kupon ${redeemClass} berhasil diklaim dan berlaku ${voucherDays} hari. Gunakan saat memesan tiket di tab Pesan.`
+          : `Tiket ${redeemClass} gratis berlaku ${voucherDays} hari. Gunakan saat memesan tiket di tab Pesan.`,
       });
     } catch (e) {
       showPopup({
@@ -158,28 +181,35 @@ export default function PromoDetailScreen() {
 
             {redeemCosts.length > 0 ? (
               <FadeSlideIn beginY={14} delay={80}>
-                <Text style={styles.sectionTitle}>Tukar dengan Poin</Text>
+                <Text style={styles.sectionTitle}>
+                  {isClaim ? 'Klaim Kupon' : 'Tukar dengan Poin'}
+                </Text>
                 <View style={styles.card}>
                   <Text style={styles.redeemHint}>
-                    Tukar poin untuk 1 tiket gratis. Voucher berlaku {voucherDays} hari
-                    sejak ditukar.
-                    {pointsBalance !== null
+                    {isClaim
+                      ? `Klaim gratis untuk 1 voucher ${benefitLabel.toLowerCase()}. Voucher berlaku ${voucherDays} hari sejak diklaim.`
+                      : `Tukar poin untuk 1 voucher ${benefitLabel.toLowerCase()}. Berlaku ${voucherDays} hari sejak ditukar.`}
+                    {isClaim && promo.stock_remaining !== undefined
+                      ? ` Stok: ${stockLabel}.`
+                      : ''}
+                    {!isClaim && pointsBalance !== null
                       ? ` Saldo Anda: ${pointsBalance.toLocaleString('id-ID')} poin.`
                       : ''}
                   </Text>
                   <View style={styles.classRow}>
                     {redeemCosts.map((c) => {
-                      const cost = promo.point_costs[c];
+                      const cost = promo.point_costs[c] ?? 0;
                       const active = redeemClass === c;
-                      const affordable = pointsBalance === null || pointsBalance >= cost;
+                      const affordable =
+                        isClaim || pointsBalance === null || pointsBalance >= cost;
                       return (
                         <Pressable
                           key={c}
-                          onPress={() => affordable && setRedeemClass(c)}
+                          onPress={() => !soldOut && affordable && setRedeemClass(c)}
                           style={[
                             styles.classChip,
                             active && styles.classChipActive,
-                            !affordable && styles.classChipDisabled,
+                            (!affordable || soldOut) && styles.classChipDisabled,
                           ]}
                         >
                           <Text
@@ -190,14 +220,16 @@ export default function PromoDetailScreen() {
                           >
                             {c}
                           </Text>
-                          <Text
-                            style={[
-                              styles.classChipCost,
-                              active && styles.classChipCostActive,
-                            ]}
-                          >
-                            {cost.toLocaleString('id-ID')} poin
-                          </Text>
+                          {!isClaim ? (
+                            <Text
+                              style={[
+                                styles.classChipCost,
+                                active && styles.classChipCostActive,
+                              ]}
+                            >
+                              {cost.toLocaleString('id-ID')} poin
+                            </Text>
+                          ) : null}
                         </Pressable>
                       );
                     })}
@@ -206,13 +238,19 @@ export default function PromoDetailScreen() {
                     onPress={handleRedeem}
                     disabled={
                       redeeming ||
+                      soldOut ||
                       !redeemClass ||
-                      (pointsBalance !== null && redeemCost > pointsBalance)
+                      (!isClaim &&
+                        pointsBalance !== null &&
+                        redeemCost > pointsBalance)
                     }
                     style={[
                       styles.cta,
-                      (redeemClass === null ||
-                        (pointsBalance !== null && redeemCost > pointsBalance)) &&
+                      (soldOut ||
+                        redeemClass === null ||
+                        (!isClaim &&
+                          pointsBalance !== null &&
+                          redeemCost > pointsBalance)) &&
                         styles.ctaDisabled,
                     ]}
                   >
@@ -220,7 +258,11 @@ export default function PromoDetailScreen() {
                       <ActivityIndicator size="small" color={Colors.surfaceWhite} />
                     ) : (
                       <Text style={styles.ctaText}>
-                        Tukar {redeemCost > 0 ? `${redeemCost.toLocaleString('id-ID')} poin` : 'Poin'}
+                        {soldOut
+                          ? 'Voucher telah habis'
+                          : isClaim
+                            ? 'Ambil Kupon'
+                            : `Tukar ${redeemCost > 0 ? `${redeemCost.toLocaleString('id-ID')} poin` : 'Poin'}`}
                       </Text>
                     )}
                   </Pressable>
@@ -232,6 +274,20 @@ export default function PromoDetailScreen() {
               <Text style={styles.sectionTitle}>Detail Penawaran</Text>
               <View style={styles.card}>
                 <View style={styles.ruleRow}>
+                  <Text style={styles.ruleLabel}>Benefit</Text>
+                  <Text style={styles.ruleValue}>{benefitLabel}</Text>
+                </View>
+                <View style={styles.ruleRow}>
+                  <Text style={styles.ruleLabel}>Cara dapat</Text>
+                  <Text style={styles.ruleValue}>
+                    {isClaim ? 'Klaim gratis' : 'Tukar poin'}
+                  </Text>
+                </View>
+                <View style={styles.ruleRow}>
+                  <Text style={styles.ruleLabel}>Stok voucher</Text>
+                  <Text style={styles.ruleValue}>{stockLabel}</Text>
+                </View>
+                <View style={styles.ruleRow}>
                   <Text style={styles.ruleLabel}>Kelas</Text>
                   <Text style={styles.ruleValue}>{classLabel}</Text>
                 </View>
@@ -240,7 +296,7 @@ export default function PromoDetailScreen() {
                   <Text style={styles.ruleValue}>
                     {promo.max_passengers && promo.max_passengers > 0
                       ? `${promo.max_passengers} penumpang`
-                      : '1 penumpang'}
+                      : 'Tanpa batas'}
                   </Text>
                 </View>
                 <View style={styles.ruleRow}>

@@ -19,6 +19,18 @@ export interface Promo {
   valid_until?: string | null;
   /** Umur voucher dalam hari sejak ditukar (undefined = default server 30 hari). */
   redeem_validity_days?: number | null;
+  /** 'free_ticket' = total jadi 0; 'discount' = potongan harga. */
+  benefit_type?: 'free_ticket' | 'discount';
+  /** 'percent' | 'fixed' — hanya untuk benefit discount. */
+  discount_type?: 'percent' | 'fixed' | null;
+  /** Persen (0-100) atau nominal IDR. */
+  discount_value?: number | null;
+  /** 'points' = tukar poin; 'claim' = klaim gratis dengan stok. */
+  redeem_mode?: 'points' | 'claim';
+  /** Maks redemption; null/undefined = tanpa batas. */
+  quota?: number | null;
+  /** Sisa stok (quota - terpakai); undefined = tanpa quota. */
+  stock_remaining?: number;
 }
 
 export interface PromoRedemption {
@@ -31,6 +43,10 @@ export interface PromoRedemption {
   booking_id: string | null;
   expires_at: string | null;
   created_at: string;
+  /** Snapshot benefit saat voucher diterbitkan. */
+  benefit_type?: 'free_ticket' | 'discount';
+  discount_type?: 'percent' | 'fixed' | null;
+  discount_value?: number | null;
 }
 
 interface ApiPromo {
@@ -46,6 +62,12 @@ interface ApiPromo {
   valid_from: string | null;
   valid_until: string | null;
   redeem_validity_days: number | null;
+  benefit_type: 'free_ticket' | 'discount';
+  discount_type: 'percent' | 'fixed' | null;
+  discount_value: number | null;
+  redeem_mode: 'points' | 'claim';
+  quota: number | null;
+  stock_remaining?: number;
   active: boolean;
 }
 
@@ -72,6 +94,12 @@ async function fetchPromos(): Promise<Promo[]> {
     valid_from: p.valid_from,
     valid_until: p.valid_until,
     redeem_validity_days: p.redeem_validity_days,
+    benefit_type: p.benefit_type ?? 'free_ticket',
+    discount_type: p.discount_type ?? null,
+    discount_value: p.discount_value ?? null,
+    redeem_mode: p.redeem_mode ?? 'points',
+    quota: p.quota ?? null,
+    stock_remaining: p.stock_remaining,
   }));
   const urls = promos
     .map((p) => (typeof p.image === 'string' ? p.image : null))

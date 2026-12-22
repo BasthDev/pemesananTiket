@@ -405,7 +405,32 @@ export default function PesanScreen() {
     depDate !== null &&
     depSchedule !== null &&
     (!retDate || retSchedule !== null);
-  const effectiveTotal = redemptionId ? 0 : total;
+  // Diskon kupon dihitung dari snapshot di redemption (server tetap
+  // menghitung ulang total authoritative saat hold).
+  const selectedRedemption = redemptionId
+    ? redemptions.find((r) => r.id === redemptionId)
+    : undefined;
+  const couponDiscount = (() => {
+    const red = selectedRedemption;
+    if (
+      !red ||
+      red.benefit_type !== 'discount' ||
+      !red.discount_type ||
+      red.discount_value == null
+    ) {
+      return 0;
+    }
+    const d =
+      red.discount_type === 'percent'
+        ? (total * red.discount_value) / 100
+        : red.discount_value;
+    return Math.min(Math.max(d, 0), total);
+  })();
+  const effectiveTotal = redemptionId
+    ? selectedRedemption?.benefit_type === 'discount'
+      ? Math.max(0, Math.round(total - couponDiscount))
+      : 0
+    : total;
 
   const resetBooking = useCallback(() => {
     setShowResetConfirm(false);
@@ -886,11 +911,21 @@ export default function PesanScreen() {
                   {isRoundtrip ? 'Pergi – pulang' : 'Pergi saja'}
                 </Text>
               </View>
+              {couponDiscount > 0 ? (
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>Diskon kupon</Text>
+                  <Text style={[styles.summaryValue, { color: Colors.success }]}>
+                    -{formatIDR(Math.round(couponDiscount))}
+                  </Text>
+                </View>
+              ) : null}
               <View style={styles.summaryDivider} />
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryTotalLabel}>Estimasi Total</Text>
                 <Text style={styles.summaryTotalValue}>
-                  {redemptionId ? 'Gratis (poin)' : formatIDR(effectiveTotal)}
+                  {redemptionId && selectedRedemption?.benefit_type !== 'discount'
+                    ? 'Gratis (poin)'
+                    : formatIDR(effectiveTotal)}
                 </Text>
               </View>
             </View>

@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -22,6 +23,10 @@ type Config struct {
 	MidtransIsProd     bool
 	TestQRISMerchantID string
 	TestQRISMerchantNm string
+
+	// AdminEmails: daftar email (comma-separated) yang boleh akses
+	// /api/v1/admin/* — coupon engine CRUD untuk integrasi web admin.
+	AdminEmails []string
 }
 
 func Load() *Config {
@@ -37,6 +42,13 @@ func Load() *Config {
 		bucket = "avatars"
 	}
 
+	var adminEmails []string
+	for _, e := range strings.Split(os.Getenv("ADMIN_EMAILS"), ",") {
+		if e = strings.TrimSpace(e); e != "" {
+			adminEmails = append(adminEmails, e)
+		}
+	}
+
 	return &Config{
 		Port:                 port,
 		SupabaseJWTSecret:    os.Getenv("SUPABASE_JWT_SECRET"),
@@ -49,5 +61,6 @@ func Load() *Config {
 		MidtransIsProd:       os.Getenv("MIDTRANS_IS_PRODUCTION") == "true",
 		TestQRISMerchantID:   os.Getenv("TEST_QRIS_MERCHANT_ID"),
 		TestQRISMerchantNm:   os.Getenv("TEST_QRIS_MERCHANT_NAME"),
+		AdminEmails:          adminEmails,
 	}
 }

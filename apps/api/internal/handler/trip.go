@@ -35,7 +35,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusPaymentRequired, err.Error())
 	case errors.Is(err, service.ErrInvalidClass),
 		errors.Is(err, service.ErrInvalidInput),
-		errors.Is(err, service.ErrRedemptionInvalid):
+		errors.Is(err, service.ErrRedemptionInvalid),
+		errors.Is(err, service.ErrPromoSoldOut):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, service.ErrInvalidState):
 		writeError(w, http.StatusConflict, err.Error())

@@ -11,6 +11,15 @@ export function isCouponUsable(r: PromoRedemption): boolean {
   );
 }
 
+function benefitLabel(red: PromoRedemption): string {
+  if (red.benefit_type === 'discount' && red.discount_value != null) {
+    return red.discount_type === 'percent'
+      ? `Diskon ${red.discount_value}%`
+      : `Diskon Rp${red.discount_value.toLocaleString('id-ID')}`;
+  }
+  return 'Tiket gratis';
+}
+
 const STATUS_META: Record<
   PromoRedemption['status'],
   { label: string; color: string }
@@ -84,7 +93,7 @@ export default function CouponCard({
           >
             {mismatch
               ? `Ubah kelas ke ${red.class}`
-              : `Kelas ${red.class} • Tiket gratis`}
+              : `Kelas ${red.class} • ${benefitLabel(red)}`}
           </Text>
         </View>
       </Pressable>
@@ -108,7 +117,7 @@ export default function CouponCard({
             {title}
           </Text>
           <Text style={styles.detailSub} numberOfLines={1}>
-            Kelas {red.class}
+            Kelas {red.class} • {benefitLabel(red)}
             {promoTag ? ` • ${promoTag}` : ''}
           </Text>
         </View>

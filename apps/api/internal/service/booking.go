@@ -54,6 +54,25 @@ func uniqueSortedIDs(ids ...string) []string {
 	return out
 }
 
+// applyBookingDiscount menghitung total setelah diskon voucher.
+// percent → total * value/100; fixed → nominal IDR. Hasil tidak pernah < 0.
+func applyBookingDiscount(total int, discType *string, discValue *float64) int {
+	if discType == nil || discValue == nil || *discValue <= 0 {
+		return total
+	}
+	var discount float64
+	if *discType == "percent" {
+		discount = float64(total) * (*discValue) / 100
+	} else {
+		discount = *discValue
+	}
+	out := float64(total) - discount
+	if out < 0 {
+		out = 0
+	}
+	return int(out + 0.5)
+}
+
 // restoreReleasedBookings restores seats for bookings that atomically
 // transitioned out of status='held', locking sailings in deterministic sorted
 // order to prevent deadlocks even when multiple legs are restored concurrently.
@@ -276,16 +295,33 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 		if red.Class != in.Class {
 			return nil, ErrRedemptionInvalid
 		}
-		// Promo rules ditegakkan ulang saat voucher dipakai: promo yang
-		// di-cut/nonaktif/di luar masa kampanye menggugurkan voucher,
-		// begitu juga pelanggaran max penumpang atau tipe perjalanan.
-		promo, err := s.promos.GetByID(ctx, red.PromoID)
+		// Promo rules ditegakkan ulang saat voucher dipakai. Promo yang
+		// nonaktif / di luar window / kuota habis menggugurkan voucher —
+		// KECUALI promo.honor_issued_after_end = true, maka voucher yang
+		// sudah terbit tetap berlaku (keputusan admin per promo).
+		promo, err := s.promos.GetByIDAny(ctx, red.PromoID)
 		if err != nil {
 			return nil, err
 		}
 		if promo == nil {
 			return nil, ErrRedemptionInvalid
 		}
+		campaignOK := promo.Active &&
+			(promo.ValidFrom == nil || !promo.ValidFrom.After(time.Now())) &&
+			(promo.ValidUntil == nil || promo.ValidUntil.After(time.Now()))
+		stockOK := true
+		if promo.Quota != nil {
+			n, err := s.promos.CountRedemptionsByPromo(ctx, tx, red.PromoID)
+			if err != nil {
+				return nil, err
+			}
+			stockOK = n < *promo.Quota
+		}
+		if !(campaignOK && stockOK) && !promo.HonorIssuedAfterEnd {
+			return nil, ErrRedemptionInvalid
+		}
+		// Aturan intrinsik promo selalu ditegakkan, honor flag hanya
+		// menyelamatkan voucher dari status kampanye/stok.
 		if promo.MaxPassengers > 0 && qty > promo.MaxPassengers {
 			return nil, ErrRedemptionInvalid
 		}
@@ -302,7 +338,21 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 			}
 		}
 		pointsUsed = red.PointsCost
-		totalPrice = 0
+		// Benefit dari snapshot redemption; fallback ke data promo untuk
+		// voucher lama yang terbit sebelum snapshot ada.
+		benefit := red.BenefitType
+		if benefit == "" {
+			benefit = "free_ticket"
+		}
+		discType, discValue := red.DiscountType, red.DiscountValue
+		if benefit == "discount" && (discType == nil || discValue == nil) {
+			discType, discValue = promo.DiscountType, promo.DiscountValue
+		}
+		if benefit == "discount" {
+			totalPrice = applyBookingDiscount(totalPrice, discType, discValue)
+		} else {
+			totalPrice = 0
+		}
 		redemptionID = &red.ID
 	}
 

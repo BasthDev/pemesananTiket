@@ -23,28 +23,50 @@ func (s *PromotionService) ListActive(ctx context.Context) ([]domain.Promotion, 
 	return s.repo.ListActive(ctx)
 }
 
+func (s *PromotionService) ListAll(ctx context.Context) ([]domain.Promotion, error) {
+	return s.repo.ListAll(ctx)
+}
+
 func (s *PromotionService) ListMyRedemptions(ctx context.Context, userID string) ([]domain.PromoRedemption, error) {
 	return s.repo.ListMyRedemptions(ctx, userID)
 }
 
-// RedeemPromo trades points for a free ticket of the chosen class.
-// Points are deducted immediately; the redemption voucher is valid for 30
-// days and must be attached to a booking before it expires.
+// promoCampaignOpen menilai apakah promo masih dalam periode aktifnya.
+func promoCampaignOpen(p *domain.Promotion, now time.Time) bool {
+	if p == nil || !p.Active {
+		return false
+	}
+	if p.ValidFrom != nil && p.ValidFrom.After(now) {
+		return false
+	}
+	if p.ValidUntil != nil && !p.ValidUntil.After(now) {
+		return false
+	}
+	return true
+}
+
+func promoVoucherTTL(p *domain.Promotion) time.Duration {
+	if p.RedeemValidityDays != nil && *p.RedeemValidityDays > 0 {
+		return time.Duration(*p.RedeemValidityDays) * 24 * time.Hour
+	}
+	return redeemDuration
+}
+
+func promoBenefit(p *domain.Promotion) (string, *string, *float64) {
+	bt := p.BenefitType
+	if bt == "" {
+		bt = "free_ticket"
+	}
+	return bt, p.DiscountType, p.DiscountValue
+}
+
+// RedeemPromo adalah entry point engine kupon: admin memilih per promo
+// apakah user menukar dengan poin (redeem_mode='points') atau mengklaim
+// gratis dengan stok terbatas (redeem_mode='claim'). Baris promo dikunci
+// FOR UPDATE di dalam tx sehingga pengecekan quota tidak race.
 func (s *PromotionService) RedeemPromo(ctx context.Context, userID, promoID, class string) (*domain.PromoRedemption, error) {
 	if !validClasses[class] {
 		return nil, ErrInvalidClass
-	}
-
-	promo, err := s.repo.GetByID(ctx, promoID)
-	if err != nil {
-		return nil, err
-	}
-	if promo == nil {
-		return nil, ErrNotFound
-	}
-	cost, ok := promo.PointCosts[class]
-	if !ok || cost <= 0 {
-		return nil, ErrInvalidInput
 	}
 
 	tx, err := s.db.Begin(ctx)
@@ -53,30 +75,64 @@ func (s *PromotionService) RedeemPromo(ctx context.Context, userID, promoID, cla
 	}
 	defer tx.Rollback(ctx)
 
-	balance, err := s.points.GetBalanceForUpdate(ctx, tx, userID)
+	promo, err := s.repo.GetByIDForUpdate(ctx, tx, promoID)
 	if err != nil {
 		return nil, err
 	}
-	if balance < cost {
-		return nil, ErrInsufficientPoints
+	if !promoCampaignOpen(promo, time.Now()) {
+		return nil, ErrNotFound
 	}
 
-	// Voucher lifetime: per-promo redeem_validity_days, fallback 30 hari.
-	voucherTTL := redeemDuration
-	if promo.RedeemValidityDays != nil && *promo.RedeemValidityDays > 0 {
-		voucherTTL = time.Duration(*promo.RedeemValidityDays) * 24 * time.Hour
+	// Kuota stok berlaku untuk kedua mode — promo habis = tidak bisa redeem.
+	if promo.Quota != nil {
+		n, err := s.repo.CountRedemptionsByPromo(ctx, tx, promoID)
+		if err != nil {
+			return nil, err
+		}
+		if n >= *promo.Quota {
+			return nil, ErrPromoSoldOut
+		}
 	}
-	red, err := s.repo.CreateRedemption(ctx, tx, userID, promoID, class, cost,
-		time.Now().Add(voucherTTL))
-	if err != nil {
+
+	cost := 0
+	if promo.RedeemMode != "claim" {
+		c, ok := promo.PointCosts[class]
+		if !ok || c <= 0 {
+			return nil, ErrInvalidInput
+		}
+		cost = c
+
+		balance, err := s.points.GetBalanceForUpdate(ctx, tx, userID)
+		if err != nil {
+			return nil, err
+		}
+		if balance < cost {
+			return nil, ErrInsufficientPoints
+		}
+	}
+
+	benefitType, discType, discValue := promoBenefit(promo)
+	red := &domain.PromoRedemption{
+		UserID:        userID,
+		PromoID:       promoID,
+		Class:         class,
+		PointsCost:    cost,
+		ExpiresAt:     ptrTime(time.Now().Add(promoVoucherTTL(promo))),
+		BenefitType:   benefitType,
+		DiscountType:  discType,
+		DiscountValue: discValue,
+	}
+	if err := s.repo.CreateRedemption(ctx, tx, red); err != nil {
 		return nil, err
 	}
 
-	redID := red.ID
-	if err := s.points.ApplyDelta(ctx, tx, userID, -cost,
-		"redeem_promo", nil, &redID,
-		"Tukar poin promo "+promo.Title); err != nil {
-		return nil, err
+	if cost > 0 {
+		redID := red.ID
+		if err := s.points.ApplyDelta(ctx, tx, userID, -cost,
+			"redeem_promo", nil, &redID,
+			"Tukar poin promo "+promo.Title); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -84,3 +140,80 @@ func (s *PromotionService) RedeemPromo(ctx context.Context, userID, promoID, cla
 	}
 	return red, nil
 }
+
+// Admin CRUD — validasi input minimal, detail aturan ditegakkan service.
+func (s *PromotionService) validatePromoInput(in *domain.PromoInput, creating bool) error {
+	if creating && in.ID == "" {
+		return ErrInvalidInput
+	}
+	if in.Title == "" {
+		return ErrInvalidInput
+	}
+	if in.BenefitType == "" {
+		in.BenefitType = "free_ticket"
+	}
+	if in.BenefitType != "free_ticket" && in.BenefitType != "discount" {
+		return ErrInvalidInput
+	}
+	if in.BenefitType == "discount" {
+		if in.DiscountType == nil || (*in.DiscountType != "percent" && *in.DiscountType != "fixed") {
+			return ErrInvalidInput
+		}
+		if in.DiscountValue == nil || *in.DiscountValue <= 0 {
+			return ErrInvalidInput
+		}
+		if *in.DiscountType == "percent" && *in.DiscountValue > 100 {
+			return ErrInvalidInput
+		}
+	}
+	if in.RedeemMode == "" {
+		in.RedeemMode = "points"
+	}
+	if in.RedeemMode != "points" && in.RedeemMode != "claim" {
+		return ErrInvalidInput
+	}
+	if in.RedeemMode == "points" && len(in.PointCosts) == 0 {
+		return ErrInvalidInput
+	}
+	if in.MaxPassengers < 0 {
+		return ErrInvalidInput
+	}
+	if in.Quota != nil && *in.Quota <= 0 {
+		return ErrInvalidInput
+	}
+	return nil
+}
+
+func (s *PromotionService) CreatePromo(ctx context.Context, in *domain.PromoInput) (*domain.Promotion, error) {
+	if err := s.validatePromoInput(in, true); err != nil {
+		return nil, err
+	}
+	return s.repo.Create(ctx, in)
+}
+
+func (s *PromotionService) UpdatePromo(ctx context.Context, in *domain.PromoInput) (*domain.Promotion, error) {
+	if err := s.validatePromoInput(in, false); err != nil {
+		return nil, err
+	}
+	p, err := s.repo.Update(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return nil, ErrNotFound
+	}
+	return p, nil
+}
+
+func (s *PromotionService) DeletePromo(ctx context.Context, id string) error {
+	ok, err := s.repo.Delete(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func ptrTime(t time.Time) *time.Time { return &t }

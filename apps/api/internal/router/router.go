@@ -35,7 +35,7 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 
 	promoRepo := repository.NewPromotionRepository(db)
 	promoSvc := service.NewPromotionService(db, promoRepo, pointsRepo)
-	promoHandler := handler.NewPromotionHandler(promoSvc)
+	promoHandler := handler.NewPromotionHandler(promoSvc, cfg.AdminEmails)
 
 	bookingRepo := repository.NewBookingRepository(db)
 	bookingSvc := service.NewBookingService(db, bookingRepo, tripRepo, promoRepo, pointsRepo)
@@ -77,6 +77,13 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	mux.Handle("GET /api/v1/promotions", authMW(http.HandlerFunc(promoHandler.ListPromotions)))
 	mux.Handle("POST /api/v1/promotions/{id}/redeem", authMW(http.HandlerFunc(promoHandler.Redeem)))
 	mux.Handle("GET /api/v1/redemptions/me", authMW(http.HandlerFunc(promoHandler.ListMyRedemptions)))
+
+	// Admin coupon engine — butuh Bearer token user yang emailnya ada di
+	// ADMIN_EMAILS. Untuk integrasi web admin eksternal.
+	mux.Handle("GET /api/v1/admin/promotions", authMW(http.HandlerFunc(promoHandler.AdminList)))
+	mux.Handle("POST /api/v1/admin/promotions", authMW(http.HandlerFunc(promoHandler.AdminCreate)))
+	mux.Handle("PUT /api/v1/admin/promotions/{id}", authMW(http.HandlerFunc(promoHandler.AdminUpdate)))
+	mux.Handle("DELETE /api/v1/admin/promotions/{id}", authMW(http.HandlerFunc(promoHandler.AdminDelete)))
 
 	mux.Handle("GET /api/v1/points/me", authMW(http.HandlerFunc(pointsHandler.GetMyPoints)))
 
