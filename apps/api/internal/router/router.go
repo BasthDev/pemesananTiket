@@ -41,10 +41,15 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	bookingSvc := service.NewBookingService(db, bookingRepo, tripRepo, promoRepo, pointsRepo)
 	bookingHandler := handler.NewBookingHandler(bookingSvc)
 
-	// Payment gateway: Midtrans Snap jika MIDTRANS_SERVER_KEY diisi,
-	// kalau tidak → mode mock (pay langsung lunas, untuk dev tanpa gateway).
+	// Payment gateway: PAYMENT_PROVIDER=test → TestGateway (QRIS dummy +
+	// settle simulasi, KHUSUS dev). Selain itu Midtrans Snap jika
+	// MIDTRANS_SERVER_KEY diisi, fallback mock (pay langsung lunas).
 	var payGW gateway.Gateway
-	if cfg.MidtransServerKey != "" {
+	testMode := cfg.PaymentProvider == "test"
+	switch {
+	case testMode:
+		payGW = gateway.NewTestGateway(cfg.TestQRISMerchantID, cfg.TestQRISMerchantNm)
+	case cfg.MidtransServerKey != "":
 		payGW = gateway.NewMidtrans(cfg.MidtransServerKey, cfg.MidtransIsProd)
 	}
 	paymentRepo := repository.NewPaymentRepository(db)
@@ -81,6 +86,10 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	mux.Handle("POST /api/v1/bookings/{id}/pay", authMW(http.HandlerFunc(paymentHandler.Pay)))
 	// Webhook gateway — tanpa auth, keamanan via signature verification.
 	mux.HandleFunc("POST /api/v1/payments/midtrans/notify", paymentHandler.Notify)
+	// Endpoint simulasi settle — HANYA ada saat PAYMENT_PROVIDER=test (dev).
+	if testMode {
+		mux.Handle("POST /api/v1/payments/test/settle", authMW(http.HandlerFunc(paymentHandler.TestSettle)))
+	}
 	mux.Handle("POST /api/v1/bookings/{id}/cancel", authMW(http.HandlerFunc(bookingHandler.Cancel)))
 
 	return &App{

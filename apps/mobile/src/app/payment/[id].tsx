@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { WebView } from 'react-native-webview';
+import QRCode from 'react-native-qrcode-svg';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Linking from 'expo-linking';
 import { Ionicons } from '@expo/vector-icons';
@@ -59,6 +60,7 @@ export default function PaymentScreen() {
   const [payState, setPayState] = useState<MorphButtonState>('idle');
   const [snapUrl, setSnapUrl] = useState<string | null>(null);
   const [snapReturnUrl, setSnapReturnUrl] = useState('');
+  const [testQr, setTestQr] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const isMountedRef = useRef(true);
   const autoNavRef = useRef(false);
@@ -183,6 +185,37 @@ export default function PaymentScreen() {
 
       if (res.mode === 'paid' && res.booking) {
         await finishPaid(res.booking);
+        return;
+      }
+
+      // Mode test (PAYMENT_PROVIDER=test, dev only): QRIS dummy ditampilkan,
+      // lalu settlement disimulasikan otomatis lewat endpoint dev —
+      // tetap melewati logic settle production (poin, kursi, idempotency).
+      if (res.mode === 'test' && res.qr_code && res.order_id) {
+        setTestQr(res.qr_code);
+        setPayState('idle');
+        await waitMs(1800); // beri waktu QR sempat terlihat
+        if (!isMountedRef.current) return;
+        try {
+          await BookingService.testSettle(res.order_id);
+        } catch {
+          // settle gagal — polling di bawah tetap jalan sbg fallback
+        }
+        const paid = await pollUntilPaid(booking.id);
+        if (!isMountedRef.current) return;
+        setTestQr(null);
+        if (paid) {
+          await finishPaid(paid);
+          return;
+        }
+        const latest = await BookingService.get(booking.id).catch(() => null);
+        if (!isMountedRef.current) return;
+        if (latest) setBooking(latest);
+        showPopup({
+          type: 'info',
+          title: 'Simulasi gagal',
+          message: 'Pembayaran test tidak terkonfirmasi. Coba lagi.',
+        });
         return;
       }
 
@@ -347,6 +380,38 @@ export default function PaymentScreen() {
           </View>
         </FadeSlideIn>
       </ScrollView>
+
+      <Modal
+        visible={!!testQr}
+        animationType="fade"
+        onRequestClose={() => setTestQr(null)}
+      >
+        <View style={styles.testWrap}>
+          <View style={styles.testCard}>
+            <Text style={styles.testBadge}>MODE TEST — BUKAN BAYAR ASLI</Text>
+            <Text style={styles.testTitle}>QRIS (payload asli)</Text>
+            <Text style={styles.testAmount}>
+              {booking.total_price === 0
+                ? 'Gratis (poin)'
+                : formatIDR(booking.total_price)}
+            </Text>
+            <View style={styles.qrBox}>
+              {testQr ? (
+                <QRCode value={testQr} size={220} color={Colors.darkNavy} />
+              ) : null}
+            </View>
+            <Text style={styles.testHint}>
+              Settlement disimulasikan otomatis oleh server dev…
+            </Text>
+            <Pressable
+              onPress={() => setTestQr(null)}
+              style={styles.testCloseBtn}
+            >
+              <Text style={styles.testCloseText}>Tutup</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={!!snapUrl}
@@ -527,6 +592,67 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xl,
     fontWeight: FontWeight.semibold,
     color: Colors.primary,
+  },
+  testWrap: {
+    flex: 1,
+    backgroundColor: 'rgba(10, 25, 47, 0.7)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  testCard: {
+    backgroundColor: Colors.surfaceWhite,
+    borderRadius: Radius.xl,
+    padding: Spacing.xl,
+    alignItems: 'center',
+    width: '100%',
+    maxWidth: 340,
+  },
+  testBadge: {
+    fontSize: FontSize.xs,
+    fontWeight: FontWeight.semibold,
+    color: Colors.warning,
+    letterSpacing: 0.5,
+    marginBottom: 8,
+  },
+  testTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  testAmount: {
+    fontSize: FontSize.xxl,
+    fontWeight: FontWeight.semibold,
+    color: Colors.primary,
+    marginTop: 4,
+    marginBottom: 16,
+  },
+  qrBox: {
+    padding: 12,
+    backgroundColor: Colors.surfaceWhite,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+  },
+  testHint: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    marginTop: 16,
+  },
+  testCloseBtn: {
+    marginTop: 16,
+    paddingHorizontal: 24,
+    height: 40,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.borderLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  testCloseText: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
   },
   webviewWrap: {
     flex: 1,

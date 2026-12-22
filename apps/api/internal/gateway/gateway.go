@@ -22,6 +22,7 @@ type ChargeRequest struct {
 type ChargeResult struct {
 	OrderID     string
 	RedirectURL string // URL halaman pembayaran (Snap, VA, checkout)
+	QRCode      string // payload QR mentah (mis. QRIS EMVCo) untuk test gateway
 	Raw         []byte // response mentah gateway, disimpan untuk audit
 }
 

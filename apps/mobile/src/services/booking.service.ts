@@ -46,10 +46,14 @@ export interface HoldBookingPayload {
 // mode 'paid'    → booking langsung lunas (tiket gratis / gateway mock).
 // mode 'redirect'→ buka redirect_url (halaman pembayaran gateway, mis. Snap),
 //                  status 'paid' di-settle via webhook → poll booking.
+// mode 'test'    → PAYMENT_PROVIDER=test (dev): tampilkan qr_code (QRIS
+//                  payload), lalu testSettle mensimulasikan pembayaran.
 export interface PayResult {
-  mode: 'paid' | 'redirect';
+  mode: 'paid' | 'redirect' | 'test';
   booking?: Booking;
   redirect_url?: string;
+  qr_code?: string;
+  order_id?: string;
   payment_id?: string;
   expires_at?: string;
 }
@@ -74,6 +78,13 @@ export const BookingService = {
     TripService.invalidate();
     return res;
   },
+
+  // Simulasi settlement untuk mode 'test' (PAYMENT_PROVIDER=test, dev only).
+  testSettle: (orderId: string) =>
+    apiRequest<{ status: string }>('/payments/test/settle', {
+      method: 'POST',
+      body: JSON.stringify({ order_id: orderId }),
+    }),
 
   async cancel(id: string) {
     const booking = await apiRequest<Booking>(`/bookings/${id}/cancel`, { method: 'POST' });

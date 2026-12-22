@@ -20,9 +20,11 @@ import (
 // Mode "paid" = langsung lunas (tiket gratis / gateway mock).
 // Mode "redirect" = client harus membuka RedirectURL (halaman pembayaran gateway).
 type PayResult struct {
-	Mode        string          `json:"mode"`
+	Mode        string          `json:"mode"` // "paid" | "redirect" | "test"
 	Booking     *domain.Booking `json:"booking,omitempty"`
 	RedirectURL string          `json:"redirect_url,omitempty"`
+	QRCode      string          `json:"qr_code,omitempty"`  // payload QRIS (mode test)
+	OrderID     string          `json:"order_id,omitempty"` // order id gateway (untuk test settle)
 	PaymentID   string          `json:"payment_id,omitempty"`
 	ExpiresAt   *time.Time      `json:"expires_at,omitempty"`
 }
@@ -159,12 +161,48 @@ func (s *PaymentService) CreateCharge(ctx context.Context, userID, customerEmail
 		return nil, err
 	}
 
+	mode := "redirect"
+	if res.QRCode != "" {
+		mode = "test" // test gateway: QR ditampilkan, settle via endpoint dev
+	}
 	return &PayResult{
-		Mode:        "redirect",
+		Mode:        mode,
 		RedirectURL: res.RedirectURL,
+		QRCode:      res.QRCode,
+		OrderID:     orderID,
 		PaymentID:   txRow.ID,
 		ExpiresAt:   &b.PaymentExpiresAt,
 	}, nil
+}
+
+// GetTransactionForUser mengambil transaksi milik user tertentu (untuk
+// endpoint test settle — mencegah user men-settle order_id orang lain).
+func (s *PaymentService) GetTransactionForUser(ctx context.Context, userID, orderID string) (*domain.PaymentTransaction, error) {
+	tx, err := s.payments.GetByOrderID(ctx, orderID)
+	if err != nil || tx == nil {
+		return tx, err
+	}
+	if tx.UserID != userID {
+		return nil, nil
+	}
+	return tx, nil
+}
+
+// SimulateSettle mensimulasikan settlement untuk transaksi test gateway.
+// HANYA untuk development (PAYMENT_PROVIDER=test) — melewati logic settle
+// yang sama dengan webhook asli: PayBooking + poin + idempotency.
+func (s *PaymentService) SimulateSettle(ctx context.Context, orderID string) error {
+	txRow, err := s.payments.GetByOrderID(ctx, orderID)
+	if err != nil {
+		return err
+	}
+	if txRow == nil {
+		return ErrNotFound
+	}
+	if txRow.Status == "paid" || txRow.Status == "refunded" {
+		return nil // sudah settle — idempotent
+	}
+	return s.settle(ctx, txRow, nil)
 }
 
 // HandleNotification memproses webhook payment gateway.

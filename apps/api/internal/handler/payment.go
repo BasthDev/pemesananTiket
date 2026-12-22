@@ -51,6 +51,37 @@ func (h *PaymentHandler) Pay(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+// TestSettle mensimulasikan settlement transaksi test gateway (dev only).
+// Route ini HANYA diregistrasi saat PAYMENT_PROVIDER=test.
+func (h *PaymentHandler) TestSettle(w http.ResponseWriter, r *http.Request) {
+	u, ok := currentUser(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		OrderID string `json:"order_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.OrderID == "" {
+		writeError(w, http.StatusBadRequest, "order_id wajib diisi")
+		return
+	}
+	// Pastikan transaksi milik user yang sedang login.
+	tx, err := h.svc.GetTransactionForUser(r.Context(), u.ID, in.OrderID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	if tx == nil {
+		writeError(w, http.StatusNotFound, "transaksi tidak ditemukan")
+		return
+	}
+	if err := h.svc.SimulateSettle(r.Context(), in.OrderID); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "settled"})
+}
+
 // Notify adalah webhook payment gateway — TANPA auth (provider yang memanggil).
 // Keamanan dijamin verifikasi signature di service layer.
 func (h *PaymentHandler) Notify(w http.ResponseWriter, r *http.Request) {
