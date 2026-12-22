@@ -32,7 +32,7 @@ import {
   type PromoRedemption,
 } from '../../services/promotion.service';
 import { PointsService } from '../../services/points.service';
-import { BookingService, type Booking } from '../../services/booking.service';
+import { BookingService, prewarmPayment, type Booking } from '../../services/booking.service';
 import { TripService, type FerryRoute } from '../../services/trip.service';
 
 export default function HomeScreen() {
@@ -223,9 +223,10 @@ export default function HomeScreen() {
           <FadeSlideIn beginY={10} active={isFocused}>
             <Pressable
               style={styles.holdBanner}
-              onPress={() =>
-                router.push({ pathname: '/payment/[id]', params: { id: activeHold.id } })
-              }
+              onPress={() => {
+                prewarmPayment(activeHold.id);
+                router.push({ pathname: '/payment/[id]', params: { id: activeHold.id } });
+              }}
             >
               <View style={styles.holdIcon}>
                 <Ionicons name="time-outline" size={20} color={Colors.warning} />

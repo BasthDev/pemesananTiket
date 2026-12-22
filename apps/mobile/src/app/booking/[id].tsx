@@ -27,7 +27,7 @@ import {
   showPopup,
   SketchSpinner,
 } from '../../components/app-ui';
-import { BookingService, type Booking } from '../../services/booking.service';
+import { BookingService, prewarmPayment, type Booking } from '../../services/booking.service';
 import { TripService, type FerryRoute } from '../../services/trip.service';
 
 function formatDate(iso: string): string {
@@ -115,6 +115,7 @@ export default function BookingDetailScreen() {
 
   const handlePay = () => {
     if (!booking || acting) return;
+    prewarmPayment(booking.id);
     router.push({ pathname: '/payment/[id]', params: { id: booking.id } });
   };
 

@@ -1,3 +1,4 @@
+import * as Linking from 'expo-linking';
 import { apiRequest } from '../lib/apiClient';
 import { TripService } from './trip.service';
 
@@ -97,3 +98,14 @@ export const BookingService = {
 
   listMine: () => apiRequest<{ bookings: Booking[] }>('/bookings/me'),
 };
+
+// Pre-warm charge gateway di background saat user menuju halaman
+// pembayaran. Backend me-reuse charge pending yang sama, jadi tap "Bayar"
+// di halaman payment langsung membuka Snap URL tanpa menunggu pembuatan
+// transaksi. Error diabaikan — payment page akan retry saat user tap Bayar.
+export function prewarmPayment(id: string) {
+  // return_url harus sama dengan yang dipakai payment page — Snap
+  // transaction menyimpan finish callback saat charge dibuat, dan
+  // charge di-reuse (bukan dibuat ulang) saat user tap Bayar.
+  void BookingService.pay(id, Linking.createURL('/payment/done')).catch(() => {});
+}

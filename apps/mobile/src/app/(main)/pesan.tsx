@@ -30,7 +30,7 @@ import {
   type FerryRoute,
   type SailingSlot,
 } from '../../services/trip.service';
-import { BookingService } from '../../services/booking.service';
+import { BookingService, prewarmPayment } from '../../services/booking.service';
 import { consumeBookingFormReset } from '../../lib/bookingFormReset';
 import {
   PromotionService,
@@ -465,6 +465,7 @@ export default function PesanScreen() {
         title: 'Pemesanan tersimpan',
         message: 'Lanjutkan pembayaran atau cek tab Riwayat (batas 30 menit)',
       });
+      prewarmPayment(held.id);
       router.push({ pathname: '/payment/[id]', params: { id: held.id } });
     } catch (e) {
       // Refresh seat counts immediately on hold failure (e.g. sold out race)
