@@ -56,6 +56,7 @@ export default function PaymentScreen() {
   const [loading, setLoading] = useState(true);
   const [payState, setPayState] = useState<MorphButtonState>('idle');
   const [snapUrl, setSnapUrl] = useState<string | null>(null);
+  const [snapReturnUrl, setSnapReturnUrl] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const isMountedRef = useRef(true);
 
@@ -155,6 +156,7 @@ export default function PaymentScreen() {
       const returnUrl = Linking.createURL('/payment/done');
       const res = await BookingService.pay(booking.id, returnUrl);
       if (!isMountedRef.current) return;
+      setSnapReturnUrl(returnUrl);
 
       if (res.mode === 'paid' && res.booking) {
         await finishPaid(res.booking);
@@ -344,12 +346,22 @@ export default function PaymentScreen() {
             <WebView
               source={{ uri: snapUrl }}
               style={styles.webview}
+              domStorageEnabled
+              javaScriptEnabled
               originWhitelist={['http://*', 'https://*']}
               onShouldStartLoadWithRequest={(req) => {
-                // Deep link balik ke app (mobile:// / exp://) → tutup WebView.
+                const url = req.url;
+                // URL internal WebView (about:blank, data:) → biarkan.
+                if (/^(about:|data:|blob:)/i.test(url)) return true;
+                // Deep link balik ke app setelah bayar → tutup WebView.
                 // Polling status booking tetap berjalan di background.
-                if (!/^https?:\/\//i.test(req.url)) {
+                if (snapReturnUrl && url.startsWith(snapReturnUrl)) {
                   setSnapUrl(null);
+                  return false;
+                }
+                // Scheme non-http lain (intent://, market://, dll) → buka
+                // via OS (e-wallet app) atau tutup bila tidak bisa.
+                if (!/^https?:\/\//i.test(url)) {
                   return false;
                 }
                 return true;

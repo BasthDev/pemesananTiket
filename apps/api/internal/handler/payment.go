@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"nyx-project/api/internal/gateway"
@@ -52,30 +54,33 @@ func (h *PaymentHandler) Pay(w http.ResponseWriter, r *http.Request) {
 // Notify adalah webhook payment gateway — TANPA auth (provider yang memanggil).
 // Keamanan dijamin verifikasi signature di service layer.
 func (h *PaymentHandler) Notify(w http.ResponseWriter, r *http.Request) {
-	var n *gateway.Notification
-	var err error
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid body")
+		return
+	}
 
+	var n *gateway.Notification
 	// Midtrans bisa kirim notifikasi sebagai JSON atau form-urlencoded
 	// tergantung konfigurasi/payment channel — dukung keduanya.
 	if strings.Contains(r.Header.Get("Content-Type"), "application/json") {
-		body, rerr := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		if rerr != nil {
-			writeError(w, http.StatusBadRequest, "invalid body")
-			return
-		}
 		n, err = gateway.ParseNotificationJSON(body)
 	} else {
-		if perr := r.ParseForm(); perr != nil {
-			writeError(w, http.StatusBadRequest, "invalid form body")
-			return
+		form, perr := url.ParseQuery(string(body))
+		if perr != nil {
+			err = perr
+		} else {
+			n, err = gateway.ParseNotification(form)
 		}
-		n, err = gateway.ParseNotification(r.PostForm)
 	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if err := h.svc.HandleNotification(r.Context(), n); err != nil {
+		// Log body untuk debugging signature/format notifikasi gateway.
+		log.Printf("midtrans notify FAILED order=%s status=%s err=%v body=%s",
+			n.OrderID, n.TransactionStatus, err, string(body))
 		// 404 untuk order_id tak dikenal → gateway berhenti retry.
 		if errors.Is(err, service.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err.Error())

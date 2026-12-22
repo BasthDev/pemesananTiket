@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -191,6 +192,64 @@ func ParseNotificationJSON(body []byte) (*Notification, error) {
 		return nil, fmt.Errorf("midtrans notification: field wajib kosong")
 	}
 	return n, nil
+}
+
+func (m *Midtrans) statusURL(orderID string) string {
+	base := "https://api.sandbox.midtrans.com/v2/"
+	if m.isProd {
+		base = "https://api.midtrans.com/v2/"
+	}
+	return base + orderID + "/status"
+}
+
+// VerifyNotification memverifikasi notifikasi dengan memanggil Get Status API
+// dan membandingkan field penting dengan payload notifikasi. Ini metode
+// verifikasi alternatif resmi Midtrans — dipakai bila signature_key tidak
+// cocok (mis. signature secret sandbox berbeda dari server key).
+func (m *Midtrans) VerifyNotification(ctx context.Context, n *Notification) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.statusURL(n.OrderID), nil)
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", m.authHeader())
+
+	resp, err := m.client.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("midtrans status api %d", resp.StatusCode)
+	}
+
+	var st struct {
+		OrderID           string  `json:"order_id"`
+		StatusCode        string  `json:"status_code"`
+		GrossAmount       string  `json:"gross_amount"`
+		TransactionStatus string  `json:"transaction_status"`
+		PaymentType       string  `json:"payment_type"`
+		TransactionID     string  `json:"transaction_id"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		return false, err
+	}
+	if st.OrderID != n.OrderID {
+		return false, nil
+	}
+	// Status code & gross amount harus cocok — mencegah notifikasi palsu
+	// atau replay lintas transaksi.
+	if st.StatusCode != n.StatusCode || st.TransactionStatus != n.TransactionStatus {
+		return false, nil
+	}
+	if n.GrossAmount != "" && st.GrossAmount != "" {
+		gf, err1 := strconv.ParseFloat(n.GrossAmount, 64)
+		sf, err2 := strconv.ParseFloat(st.GrossAmount, 64)
+		if err1 == nil && err2 == nil && gf != sf {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // VerifySignature memvalidasi signature_key webhook:

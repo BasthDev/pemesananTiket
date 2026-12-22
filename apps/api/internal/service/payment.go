@@ -34,6 +34,7 @@ type PaymentService struct {
 	bookingSvc *BookingService
 	gw         gateway.Gateway              // nil = mode mock/legacy (langsung paid)
 	verifier   gateway.NotificationVerifier // nil = webhook nonaktif
+	statusAPI  gateway.StatusVerifier       // verifikasi via Get Status API
 }
 
 func NewPaymentService(
@@ -44,14 +45,18 @@ func NewPaymentService(
 	gw gateway.Gateway,
 ) *PaymentService {
 	var verifier gateway.NotificationVerifier
+	var statusAPI gateway.StatusVerifier
 	if gw != nil {
 		if v, ok := gw.(gateway.NotificationVerifier); ok {
 			verifier = v
 		}
+		if v, ok := gw.(gateway.StatusVerifier); ok {
+			statusAPI = v
+		}
 	}
 	return &PaymentService{
 		db: db, bookings: bookings, payments: payments,
-		bookingSvc: bookingSvc, gw: gw, verifier: verifier,
+		bookingSvc: bookingSvc, gw: gw, verifier: verifier, statusAPI: statusAPI,
 	}
 }
 
@@ -138,10 +143,24 @@ func (s *PaymentService) CreateCharge(ctx context.Context, userID, customerEmail
 // HandleNotification memproses webhook payment gateway.
 // Idempotent: notifikasi duplikat tidak dobel-mark paid / dobel poin.
 func (s *PaymentService) HandleNotification(ctx context.Context, n *gateway.Notification) error {
-	if s.verifier == nil {
+	if s.verifier == nil && s.statusAPI == nil {
 		return errors.New("webhook tidak didukung provider aktif")
 	}
-	if !s.verifier.VerifySignature(n) {
+	verified := false
+	if s.verifier != nil && s.verifier.VerifySignature(n) {
+		verified = true
+	}
+	if !verified && s.statusAPI != nil {
+		// Fallback: verifikasi via Get Status API provider (metode resmi
+		// alternatif Midtrans) — berguna bila signature secret sandbox
+		// tidak sama dengan server key.
+		ok, err := s.statusAPI.VerifyNotification(ctx, n)
+		if err != nil {
+			return fmt.Errorf("verifikasi notifikasi: %w", err)
+		}
+		verified = ok
+	}
+	if !verified {
 		return errors.New("signature webhook tidak valid")
 	}
 

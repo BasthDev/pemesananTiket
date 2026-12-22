@@ -50,3 +50,10 @@ type Notification struct {
 type NotificationVerifier interface {
 	VerifySignature(n *Notification) bool
 }
+
+// StatusVerifier memverifikasi autentisitas notifikasi dengan memanggil
+// Get Status API provider — metode verifikasi alternatif resmi Midtrans
+// (dipakai bila signature secret tidak cocok / tidak tersedia).
+type StatusVerifier interface {
+	VerifyNotification(ctx context.Context, n *Notification) (bool, error)
+}
