@@ -28,8 +28,8 @@ func (s *PromotionService) ListMyRedemptions(ctx context.Context, userID string)
 }
 
 // RedeemPromo trades points for a free ticket of the chosen class.
-// Points are deducted immediately; the redemption voucher is valid for 24h
-// and must be attached to a booking before it expires.
+// Points are deducted immediately; the redemption voucher is valid for 30
+// days and must be attached to a booking before it expires.
 func (s *PromotionService) RedeemPromo(ctx context.Context, userID, promoID, class string) (*domain.PromoRedemption, error) {
 	if !validClasses[class] {
 		return nil, ErrInvalidClass

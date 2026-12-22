@@ -32,6 +32,7 @@ import {
 import { BookingService, prewarmPayment } from '../../services/booking.service';
 import { consumeBookingFormReset } from '../../lib/bookingFormReset';
 import { consumePendingRedemption } from '../../lib/pendingRedemption';
+import CouponCard from '../../components/CouponCard';
 import Animated, { useAnimatedScrollHandler } from 'react-native-reanimated';
 import { tabBarOnScroll } from '../../lib/tabBarScroll';
 import {
@@ -739,7 +740,24 @@ export default function PesanScreen() {
             <SectionTitle>Kelas</SectionTitle>
             <View style={styles.chipRowWrap}>
               {CLASSES.map((c) => (
-                <Chip key={c} label={c} active={cabinClass === c} onPress={() => setCabinClass(c)} />
+                <Chip
+                  key={c}
+                  label={c}
+                  active={cabinClass === c}
+                  onPress={() => {
+                    // Kupon terikat ke satu kelas — ganti kelas berarti
+                    // kupon dilepas supaya tidak nyangkut mismatch.
+                    if (redemptionId && c !== cabinClass) {
+                      setRedemptionId(null);
+                      showPopup({
+                        type: 'info',
+                        title: 'Kupon Dilepas',
+                        message: 'Kupon hanya berlaku untuk satu kelas. Pilih lagi kupon yang sesuai setelah mengganti kelas.',
+                      });
+                    }
+                    setCabinClass(c);
+                  }}
+                />
               ))}
             </View>
           </FadeSlideIn>
@@ -747,16 +765,18 @@ export default function PesanScreen() {
           {redemptions.length > 0 ? (
             <FadeSlideIn beginY={14} active={isFocused} delay={360}>
               <SectionTitle>Kupon Promo</SectionTitle>
-              <View style={styles.chipRowWrap}>
+              <View style={{ gap: 8 }}>
                 {redemptions.map((red) => {
                   const active = redemptionId === red.id;
                   const mismatch = red.class !== cabinClass;
                   return (
-                    <Chip
+                    <CouponCard
                       key={red.id}
-                      label={`${promoTitles[red.promo_id] ?? 'Promo'} • ${red.class}`}
-                      sub={mismatch ? `Ubah kelas ke ${red.class}` : 'Tiket gratis'}
+                      mode="minimal"
+                      redemption={red}
+                      promoTitle={promoTitles[red.promo_id]}
                       active={active}
+                      mismatch={mismatch}
                       onPress={() => {
                         if (active) {
                           setRedemptionId(null);

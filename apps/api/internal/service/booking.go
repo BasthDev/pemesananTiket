@@ -15,7 +15,7 @@ import (
 
 const (
 	holdDuration   = 30 * time.Minute
-	redeemDuration = 24 * time.Hour
+	redeemDuration = 30 * 24 * time.Hour
 	pointsPerIDR   = 1000 // 1 poin per Rp1.000 transaksi
 )
 
