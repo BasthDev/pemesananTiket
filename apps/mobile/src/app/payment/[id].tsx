@@ -309,10 +309,16 @@ export default function PaymentScreen() {
         <FadeSlideIn beginY={14}>
           <View style={styles.summaryCard}>
             <View style={styles.summaryHeader}>
-              <Text style={styles.summaryRoute}>
+              <Text style={styles.summaryRoute} numberOfLines={2}>
                 {route ? `${route.from} → ${route.to}` : booking.route_id}
               </Text>
-              <View style={[styles.badge, { backgroundColor: statusMeta.bg }]}>
+              <View
+                style={[
+                  styles.badge,
+                  styles.badgeFixed,
+                  { backgroundColor: statusMeta.bg },
+                ]}
+              >
                 <Text style={[styles.badgeText, { color: statusMeta.color }]}>
                   {expired
                     ? 'Waktu Habis'
@@ -537,7 +543,7 @@ const styles = StyleSheet.create({
   },
   summaryHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 10,
   },
@@ -545,12 +551,20 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xxxl,
     fontWeight: FontWeight.semibold,
     color: Colors.darkNavy,
+    flex: 1,
     flexShrink: 1,
   },
   badge: {
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: Radius.pill,
+  },
+  badgeFixed: {
+    // Badge countdown tidak boleh menyusut — route yang panjang
+    // wrap ke baris kedua, badge tetap utuh di kanan atas.
+    flexShrink: 0,
+    marginLeft: 8,
+    marginTop: 2,
   },
   badgeText: {
     fontSize: FontSize.sm,
@@ -567,16 +581,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 12,
     paddingVertical: 5,
   },
   summaryLabel: {
     fontSize: FontSize.md,
     color: Colors.textSecondary,
+    flexShrink: 0,
   },
   summaryValue: {
     fontSize: FontSize.md,
     fontWeight: FontWeight.semibold,
     color: Colors.darkNavy,
+    flex: 1,
+    flexShrink: 1,
+    textAlign: 'right',
   },
   summaryDivider: {
     height: 1,
