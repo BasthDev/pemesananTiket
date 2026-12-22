@@ -25,7 +25,7 @@ export interface Booking {
   total_price: number;
   points_used: number;
   redemption_id: string | null;
-  status: 'held' | 'paid' | 'cancelled' | 'expired';
+  status: 'held' | 'paid' | 'cancelled' | 'expired' | 'refunded';
   payment_expires_at: string;
   paid_at: string | null;
   created_at: string;
@@ -97,6 +97,97 @@ export const BookingService = {
   get: (id: string) => apiRequest<Booking>(`/bookings/${id}`),
 
   listMine: () => apiRequest<{ bookings: Booking[] }>('/bookings/me'),
+};
+
+// ---------- Perubahan tiket paid (refund / reschedule / upgrade) ----------
+
+export type AdjustmentType = 'refund' | 'reschedule' | 'upgrade';
+export type AdjustmentStatus =
+  | 'pending'
+  | 'awaiting_payment'
+  | 'processing'
+  | 'completed'
+  | 'failed'
+  | 'refund_required';
+
+export interface BookingAdjustment {
+  id: string;
+  booking_id: string;
+  user_id: string;
+  type: AdjustmentType;
+  status: AdjustmentStatus;
+  refund_amount: number | null;
+  new_sailing_id: string | null;
+  new_departure_date: string | null;
+  new_return_sailing_id: string | null;
+  new_return_departure_date: string | null;
+  new_class: string | null;
+  new_unit_price: number | null;
+  new_total_price: number | null;
+  difference: number;
+  charge_payment_id: string | null;
+  note: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+// Hasil perubahan: mode 'completed'/'paid' → langsung selesai;
+// 'redirect' → buka redirect_url (Snap); 'test' → qr_code + order_id.
+export interface AdjustmentResult {
+  adjustment: BookingAdjustment;
+  mode: 'completed' | 'paid' | 'redirect' | 'test';
+  booking?: Booking;
+  redirect_url?: string;
+  qr_code?: string;
+  order_id?: string;
+  payment_id?: string;
+}
+
+export interface QuoteResult {
+  type: AdjustmentType;
+  new_total_price: number;
+  difference: number; // + bayar selisih, - refund selisih
+  refund_amount?: number;
+}
+
+export interface ReschedulePayload {
+  sailing_id: string;
+  departure_date: string;
+  return_sailing_id?: string;
+  return_departure_date?: string;
+  return_url?: string;
+}
+
+export const AdjustmentService = {
+  quote: (bookingId: string, body: Record<string, unknown>) =>
+    apiRequest<QuoteResult>(`/bookings/${bookingId}/quote`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  refund: (bookingId: string) =>
+    apiRequest<AdjustmentResult>(`/bookings/${bookingId}/refund`, { method: 'POST' }),
+
+  reschedule: (bookingId: string, payload: ReschedulePayload) =>
+    apiRequest<AdjustmentResult>(`/bookings/${bookingId}/reschedule`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  upgrade: (bookingId: string, payload: { class: string; return_url?: string }) =>
+    apiRequest<AdjustmentResult>(`/bookings/${bookingId}/upgrade`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  listByBooking: (bookingId: string) =>
+    apiRequest<{ adjustments: BookingAdjustment[] }>(`/bookings/${bookingId}/adjustments`),
+
+  pay: (adjustmentId: string, returnUrl?: string) =>
+    apiRequest<AdjustmentResult>(`/adjustments/${adjustmentId}/pay`, {
+      method: 'POST',
+      body: JSON.stringify(returnUrl ? { return_url: returnUrl } : {}),
+    }),
 };
 
 // Pre-warm charge gateway di background saat user menuju halaman

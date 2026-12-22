@@ -41,6 +41,8 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	bookingSvc := service.NewBookingService(db, bookingRepo, tripRepo, promoRepo, pointsRepo)
 	bookingHandler := handler.NewBookingHandler(bookingSvc)
 
+	adjustmentRepo := repository.NewAdjustmentRepository(db)
+
 	// Payment gateway: PAYMENT_PROVIDER=test → TestGateway (QRIS dummy +
 	// settle simulasi, KHUSUS dev). Selain itu Midtrans Snap jika
 	// MIDTRANS_SERVER_KEY diisi, fallback mock (pay langsung lunas).
@@ -53,7 +55,13 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 		payGW = gateway.NewMidtrans(cfg.MidtransServerKey, cfg.MidtransIsProd)
 	}
 	paymentRepo := repository.NewPaymentRepository(db)
-	paymentSvc := service.NewPaymentService(db, bookingRepo, paymentRepo, bookingSvc, payGW)
+	// Adjustment service butuh gateway untuk charge selisih & refund —
+	// dibuat setelah payGW dipilih, sebelum paymentSvc (yang memanggilnya
+	// saat settle charge adjustment).
+	adjustmentSvc := service.NewAdjustmentService(db, bookingRepo, tripRepo,
+		promoRepo, pointsRepo, paymentRepo, adjustmentRepo, bookingSvc, payGW)
+	adjustmentHandler := handler.NewAdjustmentHandler(adjustmentSvc)
+	paymentSvc := service.NewPaymentService(db, bookingRepo, paymentRepo, bookingSvc, adjustmentSvc, payGW)
 	paymentHandler := handler.NewPaymentHandler(paymentSvc)
 
 	authMW := middleware.SupabaseJWT(cfg.SupabaseJWTSecret, cfg.SupabaseURL)
@@ -109,6 +117,14 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 		mux.Handle("POST /api/v1/payments/test/settle", authMW(http.HandlerFunc(paymentHandler.TestSettle)))
 	}
 	mux.Handle("POST /api/v1/bookings/{id}/cancel", authMW(http.HandlerFunc(bookingHandler.Cancel)))
+
+	// Perubahan tiket paid: refund, reschedule, ganti kelas (H-6 cutoff).
+	mux.Handle("POST /api/v1/bookings/{id}/refund", authMW(http.HandlerFunc(adjustmentHandler.Refund)))
+	mux.Handle("POST /api/v1/bookings/{id}/reschedule", authMW(http.HandlerFunc(adjustmentHandler.Reschedule)))
+	mux.Handle("POST /api/v1/bookings/{id}/upgrade", authMW(http.HandlerFunc(adjustmentHandler.Upgrade)))
+	mux.Handle("POST /api/v1/bookings/{id}/quote", authMW(http.HandlerFunc(adjustmentHandler.Quote)))
+	mux.Handle("GET /api/v1/bookings/{id}/adjustments", authMW(http.HandlerFunc(adjustmentHandler.ListAdjustments)))
+	mux.Handle("POST /api/v1/adjustments/{aid}/pay", authMW(http.HandlerFunc(adjustmentHandler.Pay)))
 
 	return &App{
 		Handler:        middleware.CORS(mux),

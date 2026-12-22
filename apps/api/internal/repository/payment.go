@@ -19,13 +19,14 @@ func NewPaymentRepository(db *pgxpool.Pool) *PaymentRepository {
 
 const payTxCols = `id, booking_id, user_id, order_id, method, channel_order_id,
 	gross_amount, fee_amount, status, payment_url, gateway_response,
-	paid_at, created_at, updated_at`
+	adjustment_id, refunded_amount, paid_at, created_at, updated_at`
 
 func scanPayTx(row pgx.Row) (*domain.PaymentTransaction, error) {
 	var t domain.PaymentTransaction
 	err := row.Scan(&t.ID, &t.BookingID, &t.UserID, &t.OrderID, &t.Method,
 		&t.ChannelOrderID, &t.GrossAmount, &t.FeeAmount, &t.Status,
-		&t.PaymentURL, &t.GatewayResponse, &t.PaidAt, &t.CreatedAt, &t.UpdatedAt)
+		&t.PaymentURL, &t.GatewayResponse, &t.AdjustmentID, &t.RefundedAmount,
+		&t.PaidAt, &t.CreatedAt, &t.UpdatedAt)
 	return &t, err
 }
 
@@ -33,11 +34,11 @@ func scanPayTx(row pgx.Row) (*domain.PaymentTransaction, error) {
 func (r *PaymentRepository) Create(ctx context.Context, q DBTX, t *domain.PaymentTransaction) (*domain.PaymentTransaction, error) {
 	return scanPayTx(q.QueryRow(ctx, `
 		INSERT INTO public.payment_transactions
-			(booking_id, user_id, order_id, method, gross_amount, fee_amount, status, gateway_response)
-		VALUES ($1,$2,$3,$4,$5,$6,'pending',$7)
+			(booking_id, user_id, order_id, method, gross_amount, fee_amount, status, gateway_response, adjustment_id)
+		VALUES ($1,$2,$3,$4,$5,$6,'pending',$7,$8)
 		RETURNING `+payTxCols,
 		t.BookingID, t.UserID, t.OrderID, t.Method, t.GrossAmount, t.FeeAmount,
-		t.GatewayResponse))
+		t.GatewayResponse, t.AdjustmentID))
 }
 
 // GetLatestPendingByBooking mengambil transaksi 'pending' terbaru milik
@@ -49,6 +50,70 @@ func (r *PaymentRepository) GetLatestPendingByBooking(ctx context.Context, booki
 		WHERE booking_id = $1 AND status = 'pending'
 		ORDER BY created_at DESC LIMIT 1
 	`, bookingID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+// ListPaidByBooking mengambil semua transaksi 'paid' milik booking —
+// dipakai refund untuk mengembalikan seluruh dana yang masuk.
+func (r *PaymentRepository) ListPaidByBooking(ctx context.Context, q DBTX, bookingID string) ([]domain.PaymentTransaction, error) {
+	rows, err := q.Query(ctx, `
+		SELECT `+payTxCols+` FROM public.payment_transactions
+		WHERE booking_id = $1 AND status = 'paid'
+		ORDER BY created_at ASC
+	`, bookingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.PaymentTransaction{}
+	for rows.Next() {
+		var t domain.PaymentTransaction
+		if err := rows.Scan(&t.ID, &t.BookingID, &t.UserID, &t.OrderID, &t.Method,
+			&t.ChannelOrderID, &t.GrossAmount, &t.FeeAmount, &t.Status,
+			&t.PaymentURL, &t.GatewayResponse, &t.AdjustmentID, &t.RefundedAmount,
+			&t.PaidAt, &t.CreatedAt, &t.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// AddRefundedAmount menambah akumulasi refund pada transaksi (partial refund).
+func (r *PaymentRepository) AddRefundedAmount(ctx context.Context, q DBTX, id string, amount int) error {
+	_, err := q.Exec(ctx, `
+		UPDATE public.payment_transactions
+		SET refunded_amount = refunded_amount + $2, updated_at = NOW()
+		WHERE id = $1
+	`, id, amount)
+	return err
+}
+
+// ExpirePendingByAdjustment menandai transaksi 'pending' milik adjustment
+// sebagai 'expired' — dipakai saat membuat charge selisih baru.
+func (r *PaymentRepository) ExpirePendingByAdjustment(ctx context.Context, q DBTX, adjustmentID string) error {
+	_, err := q.Exec(ctx, `
+		UPDATE public.payment_transactions
+		SET status = 'expired', updated_at = NOW()
+		WHERE adjustment_id = $1 AND status = 'pending'
+	`, adjustmentID)
+	return err
+}
+
+// GetLatestPendingByAdjustment mengambil charge pending terbaru milik
+// adjustment — untuk resume pembayaran selisih.
+func (r *PaymentRepository) GetLatestPendingByAdjustment(ctx context.Context, adjustmentID string) (*domain.PaymentTransaction, error) {
+	t, err := scanPayTx(r.db.QueryRow(ctx, `
+		SELECT `+payTxCols+` FROM public.payment_transactions
+		WHERE adjustment_id = $1 AND status = 'pending'
+		ORDER BY created_at DESC LIMIT 1
+	`, adjustmentID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

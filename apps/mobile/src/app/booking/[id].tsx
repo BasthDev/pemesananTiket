@@ -334,6 +334,58 @@ export default function BookingDetailScreen() {
             </Pressable>
           </FadeSlideIn>
         ) : null}
+
+        {booking.status === 'paid' ? (
+          <FadeSlideIn beginY={14} delay={280}>
+            <SectionTitle>Ubah Tiket</SectionTitle>
+            <View style={styles.card}>
+              <Pressable
+                style={styles.actionRow}
+                onPress={() => router.push({ pathname: '/ubah-tiket', params: { id: booking.id, mode: 'jadwal' } })}
+              >
+                <View style={styles.actionIcon}>
+                  <Ionicons name="calendar-outline" size={18} color={Colors.primary} />
+                </View>
+                <View style={styles.actionInfo}>
+                  <Text style={styles.actionTitle}>Ubah Jadwal</Text>
+                  <Text style={styles.actionSub}>Pindah tanggal/jadwal, bayar atau terima selisih harga</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
+              </Pressable>
+              <View style={styles.actionDivider} />
+              <Pressable
+                style={styles.actionRow}
+                onPress={() => router.push({ pathname: '/ubah-tiket', params: { id: booking.id, mode: 'kelas' } })}
+              >
+                <View style={styles.actionIcon}>
+                  <Ionicons name="arrow-up-circle-outline" size={18} color={Colors.primary} />
+                </View>
+                <View style={styles.actionInfo}>
+                  <Text style={styles.actionTitle}>Ubah Kelas</Text>
+                  <Text style={styles.actionSub}>Naik atau turun kelas, bayar atau terima selisih harga</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
+              </Pressable>
+              <View style={styles.actionDivider} />
+              <Pressable
+                style={styles.actionRow}
+                onPress={() => router.push({ pathname: '/ubah-tiket', params: { id: booking.id, mode: 'refund' } })}
+              >
+                <View style={styles.actionIcon}>
+                  <Ionicons name="cash-outline" size={18} color={Colors.error} />
+                </View>
+                <View style={styles.actionInfo}>
+                  <Text style={styles.actionTitle}>Refund Tiket</Text>
+                  <Text style={styles.actionSub}>Kembalikan seluruh dana ke metode pembayaran semula</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
+              </Pressable>
+            </View>
+            <Text style={styles.changeNote}>
+              Perubahan tiket hanya bisa sebelum H-6 jam keberangkatan.
+            </Text>
+          </FadeSlideIn>
+        ) : null}
       </ScrollView>
 
       <ETicketModal
@@ -547,5 +599,42 @@ const styles = StyleSheet.create({
     color: Colors.primary,
     fontSize: FontSize.xl,
     fontWeight: FontWeight.semibold,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 10,
+  },
+  actionIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionInfo: {
+    flex: 1,
+  },
+  actionTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  actionSub: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  actionDivider: {
+    height: 1,
+    backgroundColor: Colors.borderLight,
+  },
+  changeNote: {
+    marginTop: 8,
+    textAlign: 'center',
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
   },
 });

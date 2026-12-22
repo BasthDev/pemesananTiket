@@ -54,6 +54,18 @@ func (r *PointsRepository) ApplyDelta(ctx context.Context, tx pgx.Tx, userID str
 	return err
 }
 
+// NetDeltaForBooking menjumlahkan seluruh delta poin yang tercatat untuk
+// sebuah booking (earn + clawback) — dipakai refund untuk menarik kembali
+// poin yang pernah dihasilkan tiket tsb.
+func (r *PointsRepository) NetDeltaForBooking(ctx context.Context, tx pgx.Tx, bookingID string) (int, error) {
+	var n int
+	err := tx.QueryRow(ctx, `
+		SELECT COALESCE(SUM(delta), 0) FROM public.point_transactions
+		WHERE booking_id = $1
+	`, bookingID).Scan(&n)
+	return n, err
+}
+
 func (r *PointsRepository) GetBalance(ctx context.Context, userID string) (int, error) {
 	var balance int
 	err := r.db.QueryRow(ctx, `

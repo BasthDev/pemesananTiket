@@ -241,6 +241,36 @@ func (r *BookingRepository) MarkRevivedPaid(ctx context.Context, tx pgx.Tx, id, 
 	return tag.RowsAffected() == 1, nil
 }
 
+// ApplyAdjustment menerapkan perubahan reschedule/upgrade ke booking di
+// dalam tx — sailing, tanggal, kelas, dan harga diganti sekaligus.
+func (r *BookingRepository) ApplyAdjustment(ctx context.Context, tx pgx.Tx, a *domain.BookingAdjustment) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE public.bookings SET
+			sailing_id = COALESCE($2, sailing_id),
+			departure_date = COALESCE($3::date, departure_date),
+			return_sailing_id = CASE WHEN $4::boolean THEN $5 ELSE return_sailing_id END,
+			return_departure_date = CASE WHEN $4::boolean THEN $6::date ELSE return_departure_date END,
+			class = COALESCE($7, class),
+			unit_price = COALESCE($8, unit_price),
+			total_price = COALESCE($9, total_price),
+			updated_at = NOW()
+		WHERE id = $1 AND status = 'paid'
+	`, a.BookingID,
+		a.NewSailingID, a.NewDepartureDate,
+		a.NewReturnSailingID != nil, a.NewReturnSailingID, a.NewReturnDepartureDate,
+		a.NewClass, a.NewUnitPrice, a.NewTotalPrice)
+	return err
+}
+
+// MarkRefunded transisi paid -> refunded di dalam tx.
+func (r *BookingRepository) MarkRefunded(ctx context.Context, tx pgx.Tx, id, userID string) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE public.bookings SET status = 'refunded', updated_at = NOW()
+		WHERE id = $1 AND user_id = $2 AND status = 'paid'
+	`, id, userID)
+	return err
+}
+
 // MarkCancelled atomically transitions held -> cancelled inside a tx.
 // Returns non-nil only for the single winning transaction that transitioned it,
 // guaranteeing seats can never be restored twice under concurrent cancels/expires.

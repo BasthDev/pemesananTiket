@@ -14,7 +14,8 @@ PostgreSQL Supabase. Semua migrasi terletak di `apps/api/migrations/` dan dijala
 | `promotions` | `006`, `011`, `012`, `013` | Katalog promo/kupon + aturan benefit |
 | `promo_redemptions` | `006`, `012` | Voucher yang diterbitkan per user |
 | `bookings` | `007`, `008` | Pesanan (oneway/roundtrip, penumpang, status) |
-| `payment_transactions` | `009`, `010` | Attempt pembayaran gateway (Midtrans/QRIS test) |
+| `payment_transactions` | `009`, `010`, `014` | Attempt pembayaran gateway (Midtrans/QRIS test) + charge selisih adjustment |
+| `booking_adjustments` | `014` | Permintaan perubahan tiket paid: refund/reschedule/upgrade |
 | `storage.objects` | `003` | Bucket `avatars` (Supabase Storage, bukan tabel app) |
 
 ## 2. Skema per Tabel
@@ -78,11 +79,19 @@ Voucher per user: `id`, `user_id`, `promo_id`, `class`, `points_cost`, `status` 
 
 ### `bookings`
 
-`id`, `user_id`, `sailing_id` (FK), `route_id`, `trip_type`, `class`, `passengers` (JSONB), `qty`, `departure_date`, `return_sailing_id`/`return_departure_date` (roundtrip), `unit_price`, `total_price` (sudah dipotong diskon kupon), `points_used`, `redemption_id` (FK → `promo_redemptions`), `status` (`pending`/`paid`/`expired`/`cancelled`), `payment_expires_at`, `paid_at`, timestamps.
+`id`, `user_id`, `sailing_id` (FK), `route_id`, `trip_type`, `class`, `passengers` (JSONB), `qty`, `departure_date`, `return_sailing_id`/`return_departure_date` (roundtrip), `unit_price`, `total_price` (sudah dipotong diskon kupon), `points_used`, `redemption_id` (FK → `promo_redemptions`), `status` (`pending`/`paid`/`expired`/`cancelled`/`refunded`), `payment_expires_at`, `paid_at`, timestamps.
 
 ### `payment_transactions`
 
-Satu baris per attempt bayar: `order_id` unik, `method`, `gross_amount`, `fee_amount`, `status` (`pending`/`paid`/`failed`/`expired`/`refunded`), `payment_url`, `gateway_response` JSONB, `refund_required` flag.
+Satu baris per attempt bayar: `order_id` unik, `method`, `gross_amount`, `fee_amount`, `status` (`pending`/`paid`/`failed`/`expired`/`refunded`/`refund_required`), `payment_url`, `gateway_response` JSONB. Kolom `014`: `adjustment_id` (FK → `booking_adjustments`, NULL = pembayaran booking biasa) dan `refunded_amount` (akumulasi dana yang sudah di-refund — sisa refundable = `gross_amount - refunded_amount`).
+
+### `booking_adjustments`
+
+Satu baris per permintaan perubahan tiket `paid` (maks 1 yang `open` per booking — ditegakkan `HasOpen` + unique parsial):
+
+- `type`: `refund` | `reschedule` | `upgrade` (naik/turun kelas)
+- `status`: `pending` → `awaiting_payment` (diff > 0, menunggu charge selisih) → `processing` → `completed` | `failed` | `refund_required`
+- Field target: `new_sailing_id`/`new_departure_date`, `new_return_sailing_id`/`new_return_departure_date` (reschedule), `new_class`/`new_unit_price`/`new_total_price` (snapshot harga saat request), `difference` (+ bayar / − refund), `refund_amount`, `charge_payment_id` (FK → `payment_transactions`), `note`, `completed_at`.
 
 ## 3. Integritas & Race Safety
 
@@ -90,6 +99,7 @@ Satu baris per attempt bayar: `order_id` unik, `method`, `gross_amount`, `fee_am
 - **Kursi:** `capacity` di-decrement atomik via `jsonb_set` + row lock pada `sailings`; update `capacity_total` admin menghitung ulang sisa = total baru − terjual.
 - **Voucher:** status transisi `issued → used` atomik (`WHERE status='issued'`); release saat cancel/expire mengembalikan ke `issued`/`expired`.
 - **Bayar:** booking di-lock row-level; `ExpirePendingByBooking` menutup attempt lama; webhook idempotent; late-paid me-reattach voucher.
+- **Adjustment:** booking + semua sailing terkait di-lock `FOR UPDATE` (urutan id sorted → anti deadlock); `HasOpen` mencegah 2 perubahan konkuren; kursi lama direstore & baru di-reserve atomik dalam tx yang sama; charge selisih `expire`/`deny`/`cancel` → adjustment otomatis `failed` (`FailIfAwaitingPayment`, hanya jika masih `awaiting_payment`); pembayaran telat untuk adjustment yang sudah `failed` → tx `paid` lalu auto-refund.
 - **FK proteksi:** `bookings.sailing_id` mencegah hapus sailing yang punya booking (API balas `409` dengan pesan jelas — gunakan `active=false` untuk nonaktifkan).
 
 ## 4. Supabase Storage (`avatars`)

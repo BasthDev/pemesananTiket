@@ -13,6 +13,7 @@ export const BOOKING_STATUS_META: Record<
   paid: { label: 'Lunas', color: Colors.success, bg: Colors.successSoft },
   cancelled: { label: 'Dibatalkan', color: Colors.error, bg: Colors.errorSoft },
   expired: { label: 'Kedaluwarsa', color: Colors.textSecondary, bg: Colors.surfaceMuted },
+  refunded: { label: 'Dana Dikembalikan', color: Colors.info ?? Colors.primary, bg: Colors.primarySoft },
 };
 
 export function formatBookingDate(iso: string): string {

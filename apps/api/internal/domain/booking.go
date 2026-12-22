@@ -12,6 +12,7 @@ const (
 	BookingPaid      BookingStatus = "paid"
 	BookingCancelled BookingStatus = "cancelled"
 	BookingExpired   BookingStatus = "expired"
+	BookingRefunded  BookingStatus = "refunded"
 )
 
 type Passenger struct {
@@ -68,8 +69,10 @@ type PaymentTransaction struct {
 	ChannelOrderID  *string         `json:"channel_order_id"`
 	GrossAmount     int             `json:"gross_amount"`
 	FeeAmount       int             `json:"fee_amount"`
-	Status          string          `json:"status"` // pending|paid|failed|expired|refunded
+	Status          string          `json:"status"` // pending|paid|failed|expired|refunded|refund_required
 	PaymentURL      *string         `json:"payment_url"`
+	AdjustmentID    *string         `json:"adjustment_id,omitempty"` // charge selisih adjustment
+	RefundedAmount  int             `json:"refunded_amount"`
 	GatewayResponse json.RawMessage `json:"gateway_response"`
 	PaidAt          *time.Time      `json:"paid_at"`
 	CreatedAt       time.Time       `json:"created_at"`

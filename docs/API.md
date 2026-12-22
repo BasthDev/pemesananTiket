@@ -321,6 +321,76 @@ Setiap promo punya benefit + aturan yang ditegakkan server-side saat redeem **da
 - **Body:** `{ "order_id": "uuid-transaksi" }`
 - Mensimulasikan pembayaran QRIS test — **tidak ada di production**.
 
+### 6.8 Perubahan Tiket (Refund / Reschedule / Upgrade)
+
+Berlaku untuk booking `status = "paid"`, hanya sebelum **H-6 jam** dari jadwal keberangkatan (kaki pertama). Maksimal 1 perubahan `open` per booking — pengajuan baru ditolak `409` selama masih ada yang `pending`/`awaiting_payment`/`processing`.
+
+**Alur umum:**
+
+```
+POST /bookings/{id}/quote   → hitung dampak (tanpa mengubah apa pun)
+POST /bookings/{id}/{aksi}  → ajukan perubahan
+GET  /bookings/{id}/adjustments → riwayat + status
+POST /adjustments/{aid}/pay → lanjutkan pembayaran selisih (bila Snap sempat kedaluwarsa)
+```
+
+`{aksi}` = `refund` | `reschedule` | `upgrade`.
+
+**Quote** — `POST /api/v1/bookings/{id}/quote`
+
+Body per `type`:
+
+```json
+{ "type": "refund" }
+{ "type": "reschedule", "sailing_id": "...", "departure_date": "2026-12-31",
+  "return_sailing_id": "...", "return_departure_date": "2026-01-02" }
+{ "type": "upgrade", "class": "Suite" }
+```
+
+Response `200`:
+
+```json
+{ "type": "upgrade", "new_total_price": 123000, "difference": 25000, "refund_amount": 0 }
+```
+
+- `difference > 0` → user bayar selisih; `< 0` → selisih di-refund; `refund_amount` terisi hanya untuk refund penuh.
+
+**Submit** — `POST /api/v1/bookings/{id}/refund` (tanpa body), `.../reschedule` dan `.../upgrade` (body sama seperti quote + `return_url` opsional).
+
+Response `200` — `AdjustmentResult`:
+
+```json
+{
+  "mode": "completed | redirect | paid",
+  "adjustment": { "id": "...", "type": "upgrade", "status": "awaiting_payment",
+                  "new_class": "Suite", "new_total_price": 123000,
+                  "difference": 25000, "...": "..." },
+  "redirect_url": "https://app.sandbox.midtrans.com/snap/...",
+  "order_id": "...", "payment_id": "...",
+  "booking": { "...": "Booking" }
+}
+```
+
+- `mode = "completed"` — diff ≤ 0 (atau refund): perubahan langsung diterapkan; untuk refund, dana diproses async via gateway → status akhir `completed` atau `refund_required` (gagal → antrian manual admin).
+- `mode = "redirect"` — diff > 0: buka `redirect_url` Snap untuk bayar selisih; settle oleh webhook Midtrans yang sama (`adjustment_id` di `payment_transactions` mengarahkan ke `SettleAdjustmentCharge`).
+- `mode = "paid"` — adjustment sudah selesai.
+
+**Charge expired/gagal:** webhook `expire`/`deny`/`cancel` pada transaksi `adjustment_id` → adjustment otomatis `failed`, user bebas mengajukan ulang. Pembayaran yang tetap masuk setelah adjustment `failed` → tx `paid` lalu **auto-refund**.
+
+**Dampak per jenis:**
+
+| Aksi | Kursi | Voucher promo | Poin |
+|---|---|---|---|
+| `refund` | dilepas | kembali `issued`/`expired` | clawback poin `earn_booking` |
+| `reschedule` | pindah ke jadwal baru (harus tersedia) | tetap terpakai | poin dihitung ulang dari total baru |
+| `upgrade`/turun kelas | pindah kelas di jadwal sama | kelas terkunci voucher → `400` | poin dihitung ulang dari total baru |
+
+**Error umum:** booking bukan `paid` / lewat H-6 / ada perubahan open → `400`/`409`; target sold out → `409`; kelas promo → `400`.
+
+**Riwayat:** `GET /api/v1/bookings/{id}/adjustments` → `{ "adjustments": [BookingAdjustment] }`.
+
+**Resume bayar:** `POST /api/v1/adjustments/{aid}/pay` body `{ "return_url": "..." }` → Snap URL baru (atau yang masih pending). Hanya untuk status `awaiting_payment`.
+
 ---
 
 ## 7. Admin API (integrasi web admin)

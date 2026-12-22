@@ -39,9 +39,12 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		errors.Is(err, service.ErrInvalidInput),
 		errors.Is(err, service.ErrRedemptionInvalid),
 		errors.Is(err, service.ErrPromoSoldOut),
-		errors.Is(err, service.ErrPromoUserLimit):
+		errors.Is(err, service.ErrPromoUserLimit),
+		errors.Is(err, service.ErrChangeDeadline),
+		errors.Is(err, service.ErrVoucherClassLock):
 		writeError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, service.ErrInvalidState):
+	case errors.Is(err, service.ErrInvalidState),
+		errors.Is(err, service.ErrAdjustmentOpen):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())

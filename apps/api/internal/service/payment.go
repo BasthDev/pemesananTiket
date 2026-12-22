@@ -34,6 +34,7 @@ type PaymentService struct {
 	bookings   *repository.BookingRepository
 	payments   *repository.PaymentRepository
 	bookingSvc *BookingService
+	adjustSvc  *AdjustmentService // settle charge selisih adjustment
 	gw         gateway.Gateway              // nil = mode mock/legacy (langsung paid)
 	verifier   gateway.NotificationVerifier // nil = webhook nonaktif
 	statusAPI  gateway.StatusVerifier       // verifikasi via Get Status API
@@ -45,6 +46,7 @@ func NewPaymentService(
 	bookings *repository.BookingRepository,
 	payments *repository.PaymentRepository,
 	bookingSvc *BookingService,
+	adjustSvc *AdjustmentService,
 	gw gateway.Gateway,
 ) *PaymentService {
 	var verifier gateway.NotificationVerifier
@@ -63,7 +65,7 @@ func NewPaymentService(
 	}
 	return &PaymentService{
 		db: db, bookings: bookings, payments: payments,
-		bookingSvc: bookingSvc, gw: gw, verifier: verifier, statusAPI: statusAPI,
+		bookingSvc: bookingSvc, adjustSvc: adjustSvc, gw: gw, verifier: verifier, statusAPI: statusAPI,
 		refunder: refunder,
 	}
 }
@@ -278,8 +280,14 @@ func (s *PaymentService) HandleNotification(ctx context.Context, n *gateway.Noti
 	case "pending":
 		return s.payments.MarkStatus(ctx, s.db, txRow.ID, "pending", channelID)
 	case "deny", "cancel":
+		if txRow.AdjustmentID != nil && s.adjustSvc != nil {
+			s.adjustSvc.FailCharge(ctx, *txRow.AdjustmentID)
+		}
 		return s.payments.MarkStatus(ctx, s.db, txRow.ID, "failed", channelID)
 	case "expire":
+		if txRow.AdjustmentID != nil && s.adjustSvc != nil {
+			s.adjustSvc.FailCharge(ctx, *txRow.AdjustmentID)
+		}
 		return s.payments.MarkStatus(ctx, s.db, txRow.ID, "expired", channelID)
 	case "refund":
 		return s.payments.MarkStatus(ctx, s.db, txRow.ID, "refunded", channelID)
@@ -289,12 +297,12 @@ func (s *PaymentService) HandleNotification(ctx context.Context, n *gateway.Noti
 }
 
 // settle menandai booking paid (idempotent) + transaksi paid.
-// Pembayaran yang datang setelah hold expired tetap memicu revive
-// (SettleLatePaid me-reserve kursi). Kalau kursi sudah habis atau booking
-// dibatalkan user, uang tetap tercatat 'paid' di payment_transactions dan
-// wajib di-refund manual — webhook tetap return sukses agar Midtrans
-// tidak retry-loop.
+// Charge dengan adjustment_id → settle perubahan tiket (reschedule/
+// upgrade), bukan booking biasa.
 func (s *PaymentService) settle(ctx context.Context, txRow *domain.PaymentTransaction, channelID *string) error {
+	if txRow.AdjustmentID != nil && s.adjustSvc != nil {
+		return s.adjustSvc.SettleAdjustmentCharge(ctx, txRow, channelID)
+	}
 	_, err := s.bookingSvc.PayBooking(ctx, txRow.UserID, txRow.BookingID)
 	if err != nil {
 		if errors.Is(err, ErrInvalidState) {
