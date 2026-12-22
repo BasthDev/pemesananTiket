@@ -32,6 +32,7 @@ import {
 } from '../../services/trip.service';
 import { BookingService, prewarmPayment } from '../../services/booking.service';
 import { consumeBookingFormReset } from '../../lib/bookingFormReset';
+import { onTabScroll } from '../../lib/tabBarScroll';
 import {
   PromotionService,
   type Promo,
@@ -489,6 +490,8 @@ export default function PesanScreen() {
         <ScrollView
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={(e) => onTabScroll(e.nativeEvent.contentOffset.y)}
           keyboardShouldPersistTaps="handled"
         >
           <FadeSlideIn beginY={14} active={isFocused}>

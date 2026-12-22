@@ -14,6 +14,7 @@ import { useAuth } from '../../lib/auth';
 import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
 import { formatIDR } from '../../lib/trips';
+import { onTabScroll } from '../../lib/tabBarScroll';
 import {
   BannerCard,
   BookingCard,
@@ -210,6 +211,8 @@ export default function HomeScreen() {
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={(e) => onTabScroll(e.nativeEvent.contentOffset.y)}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

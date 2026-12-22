@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius } from '../../lib/theme';
+import { onTabScroll } from '../../lib/tabBarScroll';
 import { BookingCard, FadeSlideIn, SketchSpinner } from '../../components/app-ui';
 import { BookingService, type Booking } from '../../services/booking.service';
 import { TripService } from '../../services/trip.service';
@@ -88,6 +89,8 @@ export default function RiwayatScreen() {
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={(e) => onTabScroll(e.nativeEvent.contentOffset.y)}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

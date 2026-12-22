@@ -7,6 +7,7 @@ import { useAuth } from '../../lib/auth';
 import { useHeader } from '../../lib/header';
 import { formatDateDisplay } from '../../lib/utils';
 import { Colors, FontSize, FontWeight, Radius } from '../../lib/theme';
+import { onTabScroll } from '../../lib/tabBarScroll';
 import { ConfirmDialog, FadeImage, FadeSlideIn, showPopup } from '../../components/app-ui';
 
 const GENDER_LABEL: Record<string, string> = {
@@ -86,6 +87,8 @@ export default function PengaturanScreen() {
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={16}
+        onScroll={(e) => onTabScroll(e.nativeEvent.contentOffset.y)}
       >
         <FadeSlideIn beginY={14} active={isFocused}>
           <View style={styles.profileCard}>
