@@ -35,6 +35,7 @@ type PaymentService struct {
 	gw         gateway.Gateway              // nil = mode mock/legacy (langsung paid)
 	verifier   gateway.NotificationVerifier // nil = webhook nonaktif
 	statusAPI  gateway.StatusVerifier       // verifikasi via Get Status API
+	refunder   gateway.Refunder             // nil = refund manual only
 }
 
 func NewPaymentService(
@@ -46,6 +47,7 @@ func NewPaymentService(
 ) *PaymentService {
 	var verifier gateway.NotificationVerifier
 	var statusAPI gateway.StatusVerifier
+	var refunder gateway.Refunder
 	if gw != nil {
 		if v, ok := gw.(gateway.NotificationVerifier); ok {
 			verifier = v
@@ -53,10 +55,14 @@ func NewPaymentService(
 		if v, ok := gw.(gateway.StatusVerifier); ok {
 			statusAPI = v
 		}
+		if v, ok := gw.(gateway.Refunder); ok {
+			refunder = v
+		}
 	}
 	return &PaymentService{
 		db: db, bookings: bookings, payments: payments,
 		bookingSvc: bookingSvc, gw: gw, verifier: verifier, statusAPI: statusAPI,
+		refunder: refunder,
 	}
 }
 
@@ -103,7 +109,25 @@ func (s *PaymentService) CreateCharge(ctx context.Context, userID, customerEmail
 		custName = b.Passengers[0].Name
 	}
 
-	txRow, err := s.payments.Create(ctx, s.db, &domain.PaymentTransaction{
+	// Expire transaksi pending lama + insert yang baru dalam satu transaksi
+	// dengan row-lock booking — mencegah double-pay membuat 2 tagihan aktif
+	// (user bayar dua VA untuk tiket yang sama).
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var lockedID string
+	if err := tx.QueryRow(ctx,
+		`SELECT id FROM public.bookings WHERE id = $1 FOR UPDATE`, b.ID,
+	).Scan(&lockedID); err != nil {
+		return nil, err
+	}
+	if err := s.payments.ExpirePendingByBooking(ctx, tx, b.ID); err != nil {
+		return nil, err
+	}
+
+	txRow, err := s.payments.Create(ctx, tx, &domain.PaymentTransaction{
 		BookingID:       b.ID,
 		UserID:          userID,
 		OrderID:         orderID,
@@ -112,6 +136,9 @@ func (s *PaymentService) CreateCharge(ctx context.Context, userID, customerEmail
 		GatewayResponse: json.RawMessage(`{}`),
 	})
 	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 
@@ -231,19 +258,45 @@ func (s *PaymentService) settle(ctx context.Context, txRow *domain.PaymentTransa
 					if _, rerr := s.bookingSvc.SettleLatePaid(ctx, txRow.UserID, txRow.BookingID); rerr == nil {
 						return s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID)
 					} else if errors.Is(rerr, ErrSoldOut) || errors.Is(rerr, ErrInvalidClass) {
-						log.Printf("payment %s: booking %s expired & seats unavailable — REFUND REQUIRED", txRow.OrderID, txRow.BookingID)
-						return s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID)
+						if err := s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID); err != nil {
+							return err
+						}
+						s.tryRefund(ctx, txRow, "kursi tidak tersedia — tiket expired")
+						return nil
 					} else {
 						return rerr
 					}
 				default:
-					// cancelled/dll — uang masuk tapi tiket batal: refund manual.
-					log.Printf("payment %s: booking %s status=%s — REFUND REQUIRED", txRow.OrderID, txRow.BookingID, b.Status)
-					return s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID)
+					// cancelled/dll — uang masuk tapi tiket batal: auto-refund.
+					if err := s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID); err != nil {
+						return err
+					}
+					s.tryRefund(ctx, txRow, fmt.Sprintf("booking %s", b.Status))
+					return nil
 				}
 			}
 		}
 		return err
 	}
 	return s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID)
+}
+
+// tryRefund mengembalikan dana ke sumber pembayaran via gateway.
+// Sukses → status 'refunded'. Gagal/tidak support (mis. VA tertentu) →
+// status 'refund_required' + log untuk ditangani manual admin.
+// Tidak pernah me-return error — webhook harus tetap 200 agar gateway
+// tidak retry-loop; status transaksi sudah 'paid' sebelum dipanggil.
+func (s *PaymentService) tryRefund(ctx context.Context, txRow *domain.PaymentTransaction, reason string) {
+	if s.refunder == nil {
+		log.Printf("payment %s booking %s: refund REQUIRED (gateway tidak support refund API)", txRow.OrderID, txRow.BookingID)
+		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refund_required", nil)
+		return
+	}
+	if err := s.refunder.RefundTransaction(ctx, txRow.OrderID, txRow.GrossAmount, reason); err != nil {
+		log.Printf("payment %s booking %s: auto-refund GAGAL (%v) — REFUND REQUIRED manual", txRow.OrderID, txRow.BookingID, err)
+		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refund_required", nil)
+		return
+	}
+	log.Printf("payment %s booking %s: auto-refund SUKSES (%s)", txRow.OrderID, txRow.BookingID, reason)
+	_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refunded", nil)
 }

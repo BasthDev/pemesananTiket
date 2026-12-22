@@ -224,12 +224,12 @@ func (m *Midtrans) VerifyNotification(ctx context.Context, n *Notification) (boo
 	}
 
 	var st struct {
-		OrderID           string  `json:"order_id"`
-		StatusCode        string  `json:"status_code"`
-		GrossAmount       string  `json:"gross_amount"`
-		TransactionStatus string  `json:"transaction_status"`
-		PaymentType       string  `json:"payment_type"`
-		TransactionID     string  `json:"transaction_id"`
+		OrderID           string `json:"order_id"`
+		StatusCode        string `json:"status_code"`
+		GrossAmount       string `json:"gross_amount"`
+		TransactionStatus string `json:"transaction_status"`
+		PaymentType       string `json:"payment_type"`
+		TransactionID     string `json:"transaction_id"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
 		return false, err
@@ -250,6 +250,58 @@ func (m *Midtrans) VerifyNotification(ctx context.Context, n *Notification) (boo
 		}
 	}
 	return true, nil
+}
+
+// refundURL membentuk endpoint Refund API Midtrans:
+// POST https://api.{sandbox.}midtrans.com/v2/{order_id}/refund
+func (m *Midtrans) refundURL(orderID string) string {
+	base := "https://api.sandbox.midtrans.com/v2/"
+	if m.isProd {
+		base = "https://api.midtrans.com/v2/"
+	}
+	return base + orderID + "/refund"
+}
+
+// RefundTransaction memanggil Midtrans Refund API untuk mengembalikan
+// dana ke sumber pembayaran semula (e-wallet, VA, kartu).
+// refund_key harus unik per percobaan refund.
+func (m *Midtrans) RefundTransaction(ctx context.Context, orderID string, amount int, reason string) error {
+	if reason == "" {
+		reason = "Refund NYX"
+	}
+	if len(reason) > 255 {
+		reason = reason[:255]
+	}
+	body, err := json.Marshal(map[string]any{
+		"refund_key": fmt.Sprintf("%s-refund-%d", orderID, time.Now().Unix()),
+		"amount":     strconv.Itoa(amount),
+		"reason":     reason,
+	})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.refundURL(orderID), bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", m.authHeader())
+
+	resp, err := m.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("midtrans refund request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	var raw bytes.Buffer
+	if _, err := raw.ReadFrom(resp.Body); err != nil {
+		return err
+	}
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("midtrans refund error %d: %s", resp.StatusCode, raw.String())
+	}
+	return nil
 }
 
 // VerifySignature memvalidasi signature_key webhook:

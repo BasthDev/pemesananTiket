@@ -64,6 +64,19 @@ func (r *PaymentRepository) AttachResult(ctx context.Context, q DBTX, id string,
 	return err
 }
 
+// ExpirePendingByBooking menandai semua transaksi 'pending' milik booking
+// sebagai 'expired'. Dipanggil sebelum membuat charge baru supaya maksimal
+// ada SATU tagihan aktif per booking — mencegah user membayar dua VA
+// untuk tiket yang sama.
+func (r *PaymentRepository) ExpirePendingByBooking(ctx context.Context, q DBTX, bookingID string) error {
+	_, err := q.Exec(ctx, `
+		UPDATE public.payment_transactions
+		SET status = 'expired', updated_at = NOW()
+		WHERE booking_id = $1 AND status = 'pending'
+	`, bookingID)
+	return err
+}
+
 // MarkStatus transisi status transaksi (paid/failed/expired/refunded).
 func (r *PaymentRepository) MarkStatus(ctx context.Context, q DBTX, id, status string, channelOrderID *string) error {
 	_, err := q.Exec(ctx, `

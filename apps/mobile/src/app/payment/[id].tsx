@@ -48,6 +48,8 @@ function formatTimeLeft(iso: string, now: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
+const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 export default function PaymentScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { ready, session } = useAuth();
@@ -59,6 +61,7 @@ export default function PaymentScreen() {
   const [snapReturnUrl, setSnapReturnUrl] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const isMountedRef = useRef(true);
+  const autoNavRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -82,6 +85,21 @@ export default function PaymentScreen() {
     if (ready && !session) router.replace('/auth');
   }, [ready, session]);
 
+  const finishPaid = useCallback(async (paidBooking: Booking) => {
+    if (autoNavRef.current) return;
+    autoNavRef.current = true;
+    setPayState('success');
+    await waitMs(950);
+    if (!isMountedRef.current) return;
+    showPopup({
+      type: 'success',
+      title: 'Pembayaran berhasil',
+      message: 'E-tiket tersedia di detail pemesanan',
+    });
+    markBookingFormReset();
+    router.replace({ pathname: '/booking/[id]', params: { id: paidBooking.id } });
+  }, []);
+
   const load = useCallback(async () => {
     if (!id) return;
     try {
@@ -91,17 +109,37 @@ export default function PaymentScreen() {
       ]);
       setBooking(b);
       setRoutes(routeList);
+      if (b.status === 'paid') void finishPaid(b);
     } catch {
       setBooking(null);
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, finishPaid]);
+
+  // Cek status ringan tiap 5 detik selama layar fokus — webhook bisa
+  // settle kapan saja (VA lambat, retry Midtrans), langsung arahkan
+  // ke e-tiket tanpa user harus tap apa pun.
+  const refreshStatus = useCallback(async () => {
+    if (!id) return;
+    try {
+      const b = await BookingService.get(id);
+      if (b.status === 'paid') {
+        void finishPaid(b);
+        return;
+      }
+      setBooking(b);
+    } catch {
+      // abaikan — coba lagi interval berikutnya
+    }
+  }, [id, finishPaid]);
 
   useFocusEffect(
     useCallback(() => {
       void load();
-    }, [load]),
+      const t = setInterval(() => void refreshStatus(), 5000);
+      return () => clearInterval(t);
+    }, [load, refreshStatus]),
   );
 
   const route = routes.find((r) => r.id === booking?.route_id) ?? null;
@@ -114,21 +152,6 @@ export default function PaymentScreen() {
   const expired = booking ? isHoldExpired(booking, now) : false;
   const canPay =
     !!booking && booking.status === 'held' && !expired && payState === 'idle';
-
-  const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-  const finishPaid = async (paidBooking: Booking) => {
-    setPayState('success');
-    await waitMs(950);
-    if (!isMountedRef.current) return;
-    showPopup({
-      type: 'success',
-      title: 'Pembayaran berhasil',
-      message: 'E-tiket tersedia di detail pemesanan',
-    });
-    markBookingFormReset();
-    router.replace({ pathname: '/booking/[id]', params: { id: paidBooking.id } });
-  };
 
   // Setelah Snap dibuka, webhook gateway menandai booking 'paid'.
   // Poll sampai paid / booking tidak lagi 'held' / timeout.

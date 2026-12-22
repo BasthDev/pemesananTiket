@@ -57,3 +57,13 @@ type NotificationVerifier interface {
 type StatusVerifier interface {
 	VerifyNotification(ctx context.Context, n *Notification) (bool, error)
 }
+
+// Refunder memproses refund ke sumber dana pembayaran.
+// Diimplementasikan provider yang support refund via API (mis. *Midtrans).
+// Channel tertentu (VA bank_transfer) mungkin tidak support — caller wajib
+// punya fallback manual.
+type Refunder interface {
+	// RefundTransaction mengembalikan Amount (IDR) untuk OrderID.
+	// reason dicatat di dashboard provider untuk audit.
+	RefundTransaction(ctx context.Context, orderID string, amount int, reason string) error
+}
