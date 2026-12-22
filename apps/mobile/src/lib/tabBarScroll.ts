@@ -1,49 +1,47 @@
-// Auto-hide bottom tab bar saat scroll ke bawah, muncul lagi saat scroll
-// ke atas. Dipakai bersama oleh semua ScrollView di tab (main).
-// FloatingTabBar subscribe via subscribeTabBar; screens panggil onTabScroll
-// dari prop onScroll ScrollView mereka (scrollEventThrottle={16}).
+// Auto-hide bottom tab bar: scroll ke bawah → hide, scroll ke atas /
+// dekat atas → show. Semua logika jalan di UI thread (worklet) lewat
+// useAnimatedScrollHandler — tidak ada setState / bridge JS per frame,
+// jadi tetap smooth di Android low-end.
+//
+// Screens: gantikan ScrollView utama dengan Animated.ScrollView +
+//   const handler = useAnimatedScrollHandler({
+//     onScroll: (e) => { tabBarOnScroll(e.contentOffset.y); },
+//   });
+//   <Animated.ScrollView onScroll={handler} scrollEventThrottle={16} ...>
+// FloatingTabBar membaca tabBarHidden langsung di useAnimatedStyle.
 
-type Listener = (hidden: boolean) => void;
+import { Easing, makeMutable, withTiming } from 'react-native-reanimated';
 
-const listeners = new Set<Listener>();
-let hidden = false;
-let lastY = 0;
-let acc = 0;
+// 0 = terlihat, 1 = tersembunyi (di-drive withTiming di UI thread)
+export const tabBarHidden = makeMutable(0);
+const lastY = makeMutable(0);
+const acc = makeMutable(0);
 
-function emit(h: boolean) {
-  if (h === hidden) return;
-  hidden = h;
-  listeners.forEach((l) => l(h));
-}
+const TIMING = { duration: 220, easing: Easing.out(Easing.cubic) };
 
-export function subscribeTabBar(listener: Listener): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-// Panggil dari onScroll ScrollView: e.nativeEvent.contentOffset.y
-export function onTabScroll(y: number) {
-  const dy = y - lastY;
-  lastY = y;
+export function tabBarOnScroll(y: number) {
+  'worklet';
+  const dy = y - lastY.value;
+  lastY.value = y;
 
   // Lompat besar (ganti tab / scrollTo) → jangan dianggap arah scroll.
-  if (Math.abs(dy) > 200) {
-    acc = 0;
+  if (dy > 200 || dy < -200) {
+    acc.value = 0;
     return;
   }
   // Dekat atas → selalu tampil.
   if (y < 80) {
-    acc = 0;
-    emit(false);
+    acc.value = 0;
+    tabBarHidden.value = withTiming(0, TIMING);
     return;
   }
 
-  acc += dy;
-  if (acc > 32) {
-    acc = 0;
-    emit(true); // scroll ke bawah → hide
-  } else if (acc < -32) {
-    acc = 0;
-    emit(false); // scroll ke atas → show
+  acc.value += dy;
+  if (acc.value > 32) {
+    acc.value = 0;
+    tabBarHidden.value = withTiming(1, TIMING); // scroll ke bawah → hide
+  } else if (acc.value < -32) {
+    acc.value = 0;
+    tabBarHidden.value = withTiming(0, TIMING); // scroll ke atas → show
   }
 }

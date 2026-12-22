@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useIsFocused } from 'expo-router';
@@ -7,7 +7,8 @@ import { useAuth } from '../../lib/auth';
 import { useHeader } from '../../lib/header';
 import { formatDateDisplay } from '../../lib/utils';
 import { Colors, FontSize, FontWeight, Radius } from '../../lib/theme';
-import { onTabScroll } from '../../lib/tabBarScroll';
+import Animated, { useAnimatedScrollHandler } from 'react-native-reanimated';
+import { tabBarOnScroll } from '../../lib/tabBarScroll';
 import { ConfirmDialog, FadeImage, FadeSlideIn, showPopup } from '../../components/app-ui';
 
 const GENDER_LABEL: Record<string, string> = {
@@ -62,6 +63,12 @@ const SETTINGS_ROWS: { icon: keyof typeof Ionicons.glyphMap; title: string; subt
 ];
 
 export default function PengaturanScreen() {
+  const tabScrollHandler = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      tabBarOnScroll(e.contentOffset.y);
+    },
+  });
+
   const { signOut, session, profile } = useAuth();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const isFocused = useIsFocused();
@@ -84,11 +91,11 @@ export default function PengaturanScreen() {
 
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.flex}>
-      <ScrollView
+      <Animated.ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={16}
-        onScroll={(e) => onTabScroll(e.nativeEvent.contentOffset.y)}
+        onScroll={tabScrollHandler}
       >
         <FadeSlideIn beginY={14} active={isFocused}>
           <View style={styles.profileCard}>
@@ -203,7 +210,7 @@ export default function PengaturanScreen() {
           <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
         </Pressable>
         </FadeSlideIn>
-      </ScrollView>
+      </Animated.ScrollView>
 
       <ConfirmDialog
         visible={showLogoutConfirm}

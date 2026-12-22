@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -11,12 +10,19 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius } from '../../lib/theme';
-import { onTabScroll } from '../../lib/tabBarScroll';
+import Animated, { useAnimatedScrollHandler } from 'react-native-reanimated';
+import { tabBarOnScroll } from '../../lib/tabBarScroll';
 import { BookingCard, FadeSlideIn, SketchSpinner } from '../../components/app-ui';
 import { BookingService, type Booking } from '../../services/booking.service';
 import { TripService } from '../../services/trip.service';
 
 export default function RiwayatScreen() {
+  const tabScrollHandler = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      tabBarOnScroll(e.contentOffset.y);
+    },
+  });
+
   useHeader({
     title: 'Riwayat',
     subtitle: 'Pemesanan tiket Anda',
@@ -86,11 +92,11 @@ export default function RiwayatScreen() {
 
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.flex}>
-      <ScrollView
+      <Animated.ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={16}
-        onScroll={(e) => onTabScroll(e.nativeEvent.contentOffset.y)}
+        onScroll={tabScrollHandler}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -130,7 +136,7 @@ export default function RiwayatScreen() {
             </FadeSlideIn>
           ))
         )}
-      </ScrollView>
+      </Animated.ScrollView>
     </LinearGradient>
   );
 }

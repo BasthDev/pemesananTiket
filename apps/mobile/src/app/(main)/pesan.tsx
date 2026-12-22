@@ -3,7 +3,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -32,7 +31,8 @@ import {
 } from '../../services/trip.service';
 import { BookingService, prewarmPayment } from '../../services/booking.service';
 import { consumeBookingFormReset } from '../../lib/bookingFormReset';
-import { onTabScroll } from '../../lib/tabBarScroll';
+import Animated, { useAnimatedScrollHandler } from 'react-native-reanimated';
+import { tabBarOnScroll } from '../../lib/tabBarScroll';
 import {
   PromotionService,
   type Promo,
@@ -227,6 +227,12 @@ function PassengerForm({
 }
 
 export default function PesanScreen() {
+  const tabScrollHandler = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      tabBarOnScroll(e.contentOffset.y);
+    },
+  });
+
   useHeader({
     title: 'Pesan Tiket',
     subtitle: 'Pilih rute, jadwal, dan penumpang',
@@ -487,11 +493,11 @@ export default function PesanScreen() {
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView
+        <Animated.ScrollView
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
           scrollEventThrottle={16}
-          onScroll={(e) => onTabScroll(e.nativeEvent.contentOffset.y)}
+          onScroll={tabScrollHandler}
           keyboardShouldPersistTaps="handled"
         >
           <FadeSlideIn beginY={14} active={isFocused}>
@@ -838,7 +844,7 @@ export default function PesanScreen() {
               </Text>
             ) : null}
           </FadeSlideIn>
-        </ScrollView>
+        </Animated.ScrollView>
       </KeyboardAvoidingView>
 
       <ConfirmDialog

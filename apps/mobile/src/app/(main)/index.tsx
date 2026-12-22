@@ -14,7 +14,8 @@ import { useAuth } from '../../lib/auth';
 import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
 import { formatIDR } from '../../lib/trips';
-import { onTabScroll } from '../../lib/tabBarScroll';
+import Animated, { useAnimatedScrollHandler } from 'react-native-reanimated';
+import { tabBarOnScroll } from '../../lib/tabBarScroll';
 import {
   BannerCard,
   BookingCard,
@@ -37,6 +38,12 @@ import { BookingService, prewarmPayment, type Booking } from '../../services/boo
 import { TripService, type FerryRoute } from '../../services/trip.service';
 
 export default function HomeScreen() {
+  const tabScrollHandler = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      tabBarOnScroll(e.contentOffset.y);
+    },
+  });
+
   const { ready, session, profile, refreshProfile, signOut } = useAuth();
   const [refreshing, setRefreshing] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -208,11 +215,11 @@ export default function HomeScreen() {
 
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.flex}>
-      <ScrollView
+      <Animated.ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={16}
-        onScroll={(e) => onTabScroll(e.nativeEvent.contentOffset.y)}
+        onScroll={tabScrollHandler}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -398,7 +405,7 @@ export default function HomeScreen() {
             </View>
           </FadeSlideIn>
         ) : null}
-      </ScrollView>
+      </Animated.ScrollView>
 
       <ConfirmDialog
         visible={showLogoutConfirm}

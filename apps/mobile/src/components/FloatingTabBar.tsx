@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
@@ -10,7 +10,7 @@ import Animated, {
 import { Ionicons } from '@expo/vector-icons';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { Colors, FontSize, FontWeight, Radius } from '../lib/theme';
-import { subscribeTabBar } from '../lib/tabBarScroll';
+import { tabBarHidden } from '../lib/tabBarScroll';
 
 const TAB_META: Record<string, { label: string; icon: keyof typeof Ionicons.glyphMap }> = {
   index: { label: 'Beranda', icon: 'boat-outline' },
@@ -100,20 +100,11 @@ function TabItem({
 }
 
 export default function FloatingTabBar({ state, navigateToTab, insets }: BottomTabBarProps) {
-  const [barHidden, setBarHidden] = useState(false);
-  const hiddenSV = useSharedValue(0);
-
-  useEffect(() => subscribeTabBar(setBarHidden), []);
-  useEffect(() => {
-    hiddenSV.value = withTiming(barHidden ? 1 : 0, {
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-    });
-  }, [barHidden, hiddenSV]);
-
+  // tabBarHidden di-drive worklet scroll handler di UI thread — style ini
+  // ikut UI thread, nol setState per frame.
   const barAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: hiddenSV.value * 120 }],
-    opacity: interpolate(hiddenSV.value, [0, 1], [1, 0]),
+    transform: [{ translateY: tabBarHidden.value * 120 }],
+    opacity: interpolate(tabBarHidden.value, [0, 1], [1, 0]),
   }));
 
   return (
@@ -123,7 +114,7 @@ export default function FloatingTabBar({ state, navigateToTab, insets }: BottomT
         barAnimStyle,
         { bottom: Math.max(insets.bottom, 12) + 6 },
       ]}
-      pointerEvents={barHidden ? 'none' : 'box-none'}
+      pointerEvents="box-none"
     >
       {state.routes.map((route) => {
         const meta = TAB_META[route.name];
