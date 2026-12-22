@@ -235,6 +235,22 @@ func (r *PromotionRepository) GetRedemptionForUpdate(ctx context.Context, tx pgx
 	return &red, nil
 }
 
+// ReattachRedemptionUsed mengembalikan voucher ke 'used' saat booking
+// di-revive oleh late payment. Return false bila voucher sudah tidak
+// 'issued' (mis. sempat dipakai booking lain) — caller tetap lanjut
+// karena pembayaran sudah settle, tapi wajib log untuk audit.
+func (r *PromotionRepository) ReattachRedemptionUsed(ctx context.Context, tx pgx.Tx, id, bookingID string) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		UPDATE public.promo_redemptions
+		SET status = 'used', booking_id = $2
+		WHERE id = $1 AND status = 'issued'
+	`, id, bookingID)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 func (r *PromotionRepository) MarkRedemptionUsed(ctx context.Context, tx pgx.Tx, id, bookingID string) error {
 	_, err := tx.Exec(ctx, `
 		UPDATE public.promo_redemptions

@@ -80,10 +80,21 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 
 	// Admin coupon engine — butuh Bearer token user yang emailnya ada di
 	// ADMIN_EMAILS. Untuk integrasi web admin eksternal.
-	mux.Handle("GET /api/v1/admin/promotions", authMW(http.HandlerFunc(promoHandler.AdminList)))
-	mux.Handle("POST /api/v1/admin/promotions", authMW(http.HandlerFunc(promoHandler.AdminCreate)))
-	mux.Handle("PUT /api/v1/admin/promotions/{id}", authMW(http.HandlerFunc(promoHandler.AdminUpdate)))
-	mux.Handle("DELETE /api/v1/admin/promotions/{id}", authMW(http.HandlerFunc(promoHandler.AdminDelete)))
+	adminOnly := middleware.AdminOnly(cfg.AdminEmails)
+	mux.Handle("GET /api/v1/admin/promotions", authMW(adminOnly(http.HandlerFunc(promoHandler.AdminList))))
+	mux.Handle("POST /api/v1/admin/promotions", authMW(adminOnly(http.HandlerFunc(promoHandler.AdminCreate))))
+	mux.Handle("PUT /api/v1/admin/promotions/{id}", authMW(adminOnly(http.HandlerFunc(promoHandler.AdminUpdate))))
+	mux.Handle("DELETE /api/v1/admin/promotions/{id}", authMW(adminOnly(http.HandlerFunc(promoHandler.AdminDelete))))
+
+	// Admin inventory — rute, jadwal kapal (carrier), harga & kapasitas kelas.
+	mux.Handle("GET /api/v1/admin/routes", authMW(adminOnly(http.HandlerFunc(tripHandler.AdminListRoutes))))
+	mux.Handle("POST /api/v1/admin/routes", authMW(adminOnly(http.HandlerFunc(tripHandler.AdminCreateRoute))))
+	mux.Handle("PUT /api/v1/admin/routes/{id}", authMW(adminOnly(http.HandlerFunc(tripHandler.AdminUpdateRoute))))
+	mux.Handle("DELETE /api/v1/admin/routes/{id}", authMW(adminOnly(http.HandlerFunc(tripHandler.AdminDeleteRoute))))
+	mux.Handle("GET /api/v1/admin/sailings", authMW(adminOnly(http.HandlerFunc(tripHandler.AdminListSailings))))
+	mux.Handle("POST /api/v1/admin/sailings", authMW(adminOnly(http.HandlerFunc(tripHandler.AdminCreateSailing))))
+	mux.Handle("PUT /api/v1/admin/sailings/{id}", authMW(adminOnly(http.HandlerFunc(tripHandler.AdminUpdateSailing))))
+	mux.Handle("DELETE /api/v1/admin/sailings/{id}", authMW(adminOnly(http.HandlerFunc(tripHandler.AdminDeleteSailing))))
 
 	mux.Handle("GET /api/v1/points/me", authMW(http.HandlerFunc(pointsHandler.GetMyPoints)))
 

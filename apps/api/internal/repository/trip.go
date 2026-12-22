@@ -166,6 +166,245 @@ func (r *TripRepository) ReserveSeats(ctx context.Context, tx pgx.Tx, sailingID,
 	return tag.RowsAffected() == 1, nil
 }
 
+// ---------- Admin inventory ----------
+
+func scanSailing(row interface {
+	Scan(dest ...any) error
+}) (*domain.Sailing, error) {
+	var s domain.Sailing
+	var priceRaw, capRaw, capTotalRaw []byte
+	if err := row.Scan(&s.ID, &s.RouteID, &s.DepartTime, &s.ArriveTime,
+		&s.Duration, &s.Carrier, &s.Price, &priceRaw, &s.DaysOfWeek,
+		&capRaw, &capTotalRaw, &s.Active, &s.CreatedAt); err != nil {
+		return nil, err
+	}
+	if len(priceRaw) > 0 {
+		if err := json.Unmarshal(priceRaw, &s.ClassPrices); err != nil {
+			return nil, err
+		}
+	}
+	if len(capRaw) > 0 {
+		if err := json.Unmarshal(capRaw, &s.Capacity); err != nil {
+			return nil, err
+		}
+	}
+	if len(capTotalRaw) > 0 {
+		if err := json.Unmarshal(capTotalRaw, &s.CapacityTotal); err != nil {
+			return nil, err
+		}
+	}
+	return &s, nil
+}
+
+const sailingCols = `id, route_id, depart_time::text, arrive_time::text,
+	duration_label, carrier, price, class_prices, days_of_week,
+	capacity, capacity_total, active, created_at`
+
+// ListAllRoutesWithSailings mengembalikan SEMUA rute + jadwal termasuk
+// nonaktif — khusus admin.
+func (r *TripRepository) ListAllRoutesWithSailings(ctx context.Context) ([]domain.RouteWithSailings, error) {
+	routeRows, err := r.db.Query(ctx, `
+		SELECT id, from_name, to_name, active, sort_order, created_at
+		FROM public.ferry_routes
+		ORDER BY sort_order, id
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer routeRows.Close()
+
+	routes := []domain.RouteWithSailings{}
+	routeIdx := map[string]int{}
+	for routeRows.Next() {
+		var rt domain.FerryRoute
+		if err := routeRows.Scan(&rt.ID, &rt.FromName, &rt.ToName, &rt.Active, &rt.SortOrder, &rt.CreatedAt); err != nil {
+			return nil, err
+		}
+		routeIdx[rt.ID] = len(routes)
+		routes = append(routes, domain.RouteWithSailings{FerryRoute: rt, Sailings: []domain.Sailing{}})
+	}
+	if err := routeRows.Err(); err != nil {
+		return nil, err
+	}
+
+	sailRows, err := r.db.Query(ctx, `
+		SELECT `+sailingCols+`
+		FROM public.sailings
+		ORDER BY route_id, depart_time
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer sailRows.Close()
+
+	for sailRows.Next() {
+		s, err := scanSailing(sailRows)
+		if err != nil {
+			return nil, err
+		}
+		if idx, ok := routeIdx[s.RouteID]; ok {
+			routes[idx].Sailings = append(routes[idx].Sailings, *s)
+		}
+	}
+	return routes, sailRows.Err()
+}
+
+// ListAllSailings flat list dengan nama rute — untuk admin booking view.
+func (r *TripRepository) ListAllSailings(ctx context.Context) ([]domain.AdminSailing, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT s.id, s.route_id, s.depart_time::text, s.arrive_time::text,
+		       s.duration_label, s.carrier, s.price, s.class_prices, s.days_of_week,
+		       s.capacity, s.capacity_total, s.active, s.created_at,
+		       rt.from_name, rt.to_name
+		FROM public.sailings s
+		JOIN public.ferry_routes rt ON rt.id = s.route_id
+		ORDER BY rt.sort_order, s.depart_time
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []domain.AdminSailing{}
+	for rows.Next() {
+		var a domain.AdminSailing
+		var s domain.Sailing
+		var priceRaw, capRaw, capTotalRaw []byte
+		if err := rows.Scan(&s.ID, &s.RouteID, &s.DepartTime, &s.ArriveTime,
+			&s.Duration, &s.Carrier, &s.Price, &priceRaw, &s.DaysOfWeek,
+			&capRaw, &capTotalRaw, &s.Active, &s.CreatedAt,
+			&a.FromName, &a.ToName); err != nil {
+			return nil, err
+		}
+		if len(priceRaw) > 0 {
+			if err := json.Unmarshal(priceRaw, &s.ClassPrices); err != nil {
+				return nil, err
+			}
+		}
+		if len(capRaw) > 0 {
+			if err := json.Unmarshal(capRaw, &s.Capacity); err != nil {
+				return nil, err
+			}
+		}
+		if len(capTotalRaw) > 0 {
+			if err := json.Unmarshal(capTotalRaw, &s.CapacityTotal); err != nil {
+				return nil, err
+			}
+		}
+		a.Sailing = s
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (r *TripRepository) GetSailing(ctx context.Context, id string) (*domain.Sailing, error) {
+	return scanSailing(r.db.QueryRow(ctx, `
+		SELECT `+sailingCols+` FROM public.sailings WHERE id = $1
+	`, id))
+}
+
+func (r *TripRepository) RouteExists(ctx context.Context, id string) (bool, error) {
+	var ok bool
+	err := r.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM public.ferry_routes WHERE id = $1)`, id).Scan(&ok)
+	return ok, err
+}
+
+func (r *TripRepository) CreateRoute(ctx context.Context, rt *domain.FerryRoute) error {
+	return r.db.QueryRow(ctx, `
+		INSERT INTO public.ferry_routes (id, from_name, to_name, active, sort_order)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING created_at
+	`, rt.ID, rt.FromName, rt.ToName, rt.Active, rt.SortOrder).Scan(&rt.CreatedAt)
+}
+
+func (r *TripRepository) UpdateRoute(ctx context.Context, rt *domain.FerryRoute) (bool, error) {
+	tag, err := r.db.Exec(ctx, `
+		UPDATE public.ferry_routes
+		SET from_name = $2, to_name = $3, active = $4, sort_order = $5
+		WHERE id = $1
+	`, rt.ID, rt.FromName, rt.ToName, rt.Active, rt.SortOrder)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func (r *TripRepository) DeleteRoute(ctx context.Context, id string) (bool, error) {
+	tag, err := r.db.Exec(ctx, `DELETE FROM public.ferry_routes WHERE id = $1`, id)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func (r *TripRepository) CreateSailing(ctx context.Context, s *domain.Sailing) error {
+	capJSON, _ := json.Marshal(s.CapacityTotal)
+	remJSON, _ := json.Marshal(s.Capacity)
+	priceJSON, _ := json.Marshal(s.ClassPrices)
+	return r.db.QueryRow(ctx, `
+		INSERT INTO public.sailings
+			(route_id, depart_time, arrive_time, duration_label, carrier,
+			 price, class_prices, days_of_week, capacity, capacity_total, active)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		RETURNING id, created_at
+	`, s.RouteID, s.DepartTime, s.ArriveTime, s.Duration, s.Carrier,
+		s.Price, priceJSON, s.DaysOfWeek, remJSON, capJSON, s.Active).
+		Scan(&s.ID, &s.CreatedAt)
+}
+
+// UpdateSailing menulis ulang jadwal. capacity (sisa kursi) DIHITUNG ULANG
+// oleh service: remaining = capacity_total_baru - terjual, supaya kursi
+// yang sudah dipesan tidak pernah dobel atau hilang.
+func (r *TripRepository) UpdateSailing(ctx context.Context, s *domain.Sailing) (bool, error) {
+	capJSON, _ := json.Marshal(s.Capacity)
+	capTotalJSON, _ := json.Marshal(s.CapacityTotal)
+	priceJSON, _ := json.Marshal(s.ClassPrices)
+	tag, err := r.db.Exec(ctx, `
+		UPDATE public.sailings SET
+			route_id = $2, depart_time = $3, arrive_time = $4,
+			duration_label = $5, carrier = $6, price = $7,
+			class_prices = $8, days_of_week = $9,
+			capacity = $10, capacity_total = $11, active = $12
+		WHERE id = $1
+	`, s.ID, s.RouteID, s.DepartTime, s.ArriveTime, s.Duration, s.Carrier,
+		s.Price, priceJSON, s.DaysOfWeek, capJSON, capTotalJSON, s.Active)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func (r *TripRepository) SailingHasBookings(ctx context.Context, id string) (bool, error) {
+	var ok bool
+	err := r.db.QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM public.bookings
+			WHERE sailing_id = $1 OR return_sailing_id = $1
+		)
+	`, id).Scan(&ok)
+	return ok, err
+}
+
+func (r *TripRepository) RouteHasBookings(ctx context.Context, id string) (bool, error) {
+	var ok bool
+	err := r.db.QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM public.bookings b
+			JOIN public.sailings s ON s.id = b.sailing_id OR s.id = b.return_sailing_id
+			WHERE s.route_id = $1
+		)
+	`, id).Scan(&ok)
+	return ok, err
+}
+
+func (r *TripRepository) DeleteSailing(ctx context.Context, id string) (bool, error) {
+	tag, err := r.db.Exec(ctx, `DELETE FROM public.sailings WHERE id = $1`, id)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // RestoreSeats atomically returns qty seats back to sailings.capacity[class],
 // clamped to capacity_total[class] so remaining seats can never exceed the max.
 // Caller must only invoke this for a booking that atomically transitioned out of 'held'.

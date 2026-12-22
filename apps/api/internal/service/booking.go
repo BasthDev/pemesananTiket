@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"time"
 
@@ -545,6 +546,19 @@ func (s *BookingService) SettleLatePaid(ctx context.Context, userID, bookingID s
 	}
 	if !ok {
 		return nil, ErrInvalidState
+	}
+
+	// Voucher yang sempat dilepas saat hold expired harus di-reattach —
+	// kalau tidak, booking paid ini menyisakan voucher 'issued' yang bisa
+	// dipakai ulang di booking lain (double-dip diskon/gratis).
+	if b.RedemptionID != nil {
+		reattached, err := s.promos.ReattachRedemptionUsed(ctx, tx, *b.RedemptionID, bookingID)
+		if err != nil {
+			return nil, err
+		}
+		if !reattached {
+			log.Printf("booking %s late-paid: redemption %s tidak lagi 'issued' — kemungkinan dipakai booking lain", bookingID, *b.RedemptionID)
+		}
 	}
 
 	if b.TotalPrice > 0 {

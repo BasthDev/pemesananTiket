@@ -188,7 +188,11 @@ func (s *PromotionService) CreatePromo(ctx context.Context, in *domain.PromoInpu
 	if err := s.validatePromoInput(in, true); err != nil {
 		return nil, err
 	}
-	return s.repo.Create(ctx, in)
+	p, err := s.repo.Create(ctx, in)
+	if isUniqueViolation(err) {
+		return nil, ErrInvalidInput
+	}
+	return p, err
 }
 
 func (s *PromotionService) UpdatePromo(ctx context.Context, in *domain.PromoInput) (*domain.Promotion, error) {

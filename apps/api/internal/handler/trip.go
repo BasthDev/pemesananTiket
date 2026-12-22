@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
+	"nyx-project/api/internal/domain"
 	"nyx-project/api/internal/middleware"
 	"nyx-project/api/internal/service"
 )
@@ -55,4 +57,100 @@ func (h *TripHandler) ListRoutes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"routes": routes})
+}
+
+// ---------- Admin inventory endpoints (diproteksi middleware.AdminOnly) ----------
+
+func (h *TripHandler) AdminListRoutes(w http.ResponseWriter, r *http.Request) {
+	routes, err := h.svc.AdminListRoutes(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"routes": routes})
+}
+
+func (h *TripHandler) AdminListSailings(w http.ResponseWriter, r *http.Request) {
+	sailings, err := h.svc.AdminListSailings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sailings": sailings})
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json body")
+		return false
+	}
+	return true
+}
+
+func (h *TripHandler) AdminCreateRoute(w http.ResponseWriter, r *http.Request) {
+	var in domain.RouteInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	rt, err := h.svc.CreateRoute(r.Context(), &in)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, rt)
+}
+
+func (h *TripHandler) AdminUpdateRoute(w http.ResponseWriter, r *http.Request) {
+	var in domain.RouteInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	rt, err := h.svc.UpdateRoute(r.Context(), r.PathValue("id"), &in)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rt)
+}
+
+func (h *TripHandler) AdminDeleteRoute(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.DeleteRoute(r.Context(), r.PathValue("id")); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (h *TripHandler) AdminCreateSailing(w http.ResponseWriter, r *http.Request) {
+	var in domain.SailingInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	s, err := h.svc.CreateSailing(r.Context(), &in)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, s)
+}
+
+func (h *TripHandler) AdminUpdateSailing(w http.ResponseWriter, r *http.Request) {
+	var in domain.SailingInput
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	s, err := h.svc.UpdateSailing(r.Context(), r.PathValue("id"), &in)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s)
+}
+
+func (h *TripHandler) AdminDeleteSailing(w http.ResponseWriter, r *http.Request) {
+	if err := h.svc.DeleteSailing(r.Context(), r.PathValue("id")); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
