@@ -25,6 +25,7 @@ var (
 	ErrInvalidState       = errors.New("status data tidak valid untuk aksi ini")
 	ErrRedemptionInvalid  = errors.New("redeem promo tidak valid atau sudah dipakai")
 	ErrPromoSoldOut       = errors.New("kuota voucher promo ini sudah habis")
+	ErrPromoUserLimit     = errors.New("batas redeem promo ini untuk akunmu sudah tercapai")
 	ErrInvalidInput       = errors.New("input tidak valid")
 )
 

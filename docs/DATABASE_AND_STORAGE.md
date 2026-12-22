@@ -1,42 +1,99 @@
 # Database & Storage
 
-## 1. Skema PostgreSQL (`public.profiles`)
+PostgreSQL Supabase. Semua migrasi terletak di `apps/api/migrations/` dan dijalankan berurutan terhadap schema `public`.
 
-Migrasi terletak di `apps/api/migrations/`:
+## 1. Daftar Tabel
 
-- `001_profiles.sql` — membuat tabel `public.profiles` dengan relasi ke `auth.users(id)`.
-- `002_profile_birth_gender.sql` — menambahkan kolom `birth_date`, `age`, dan `gender`.
-- `003_storage_avatars_bucket.sql` — membuat bucket public `avatars` (limit 5 MB, JPEG/PNG/WebP) + policy read publik di Supabase Storage.
+| Tabel | Migrasi | Keterangan |
+|---|---|---|
+| `profiles` | `001`, `002` | Profil user (relasi `auth.users`) |
+| `ferry_routes` | `004` | Rute perjalanan (from → to) |
+| `sailings` | `004`, `009_sailing_capacity_total` | Jadwal kapal per rute (carrier, jam, harga, kelas, kapasitas) |
+| `user_points` | `005` | Saldo poin member per user |
+| `point_transactions` | `005` | Ledger poin (delta +, reason) |
+| `promotions` | `006`, `011`, `012`, `013` | Katalog promo/kupon + aturan benefit |
+| `promo_redemptions` | `006`, `012` | Voucher yang diterbitkan per user |
+| `bookings` | `007`, `008` | Pesanan (oneway/roundtrip, penumpang, status) |
+| `payment_transactions` | `009`, `010` | Attempt pembayaran gateway (Midtrans/QRIS test) |
+| `storage.objects` | `003` | Bucket `avatars` (Supabase Storage, bukan tabel app) |
 
-### Struktur Kolom
+## 2. Skema per Tabel
 
-| Kolom | Tipe | Constraint / Default | Keterangan |
-| :--- | :--- | :--- | :--- |
-| `user_id` | `UUID` | `PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE` | Sama dengan `sub` pada JWT Supabase Auth |
-| `full_name` | `TEXT` | `NOT NULL DEFAULT ''` | Nama lengkap user |
-| `username` | `TEXT` | `UNIQUE` (nullable) | Username unik huruf kecil |
-| `bio` | `TEXT` | `NOT NULL DEFAULT ''` | Bio singkat |
-| `avatar_url` | `TEXT` | `NOT NULL DEFAULT ''` | URL publik foto profil dari Supabase Storage |
-| `birth_date` | `DATE` | nullable | Tanggal lahir (`YYYY-MM-DD`) |
-| `age` | `INT` | nullable | Usia terhitung (minimal 18 saat daftar) |
-| `gender` | `TEXT` | `NOT NULL DEFAULT ''` | `Male`, `Female`, atau `Prefer not to say` |
-| `extra` | `JSONB` | `NOT NULL DEFAULT '{}'::jsonb` | Data ekstensi fleksibel (di-merge saat update) |
-| `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Waktu dibuat |
-| `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` | Waktu terakhir diubah |
+### `profiles`
 
----
+| Kolom | Tipe | Keterangan |
+|---|---|---|
+| `user_id` | UUID PK → `auth.users` | = `sub` JWT |
+| `full_name`, `username` (unique), `bio`, `avatar_url` | TEXT |Profil dasar; avatar dari Supabase Storage |
+| `birth_date`, `age`, `gender` | DATE/INT/TEXT | nullable |
+| `extra` | JSONB | data ekstensi, di-merge saat update |
+| `created_at`, `updated_at` | TIMESTAMPTZ | |
 
-## 2. Konfigurasi Supabase Storage (`avatars`)
+### `ferry_routes`
 
-Upload foto profil dilakukan oleh **Golang API** menggunakan `SUPABASE_SERVICE_ROLE_KEY`, sehingga mobile client tidak membutuhkan izin tulis langsung ke Supabase Storage.
+`id` (slug PK), `from_name`, `to_name`, `active`, `sort_order`, `created_at`.
 
-### Langkah Setup Bucket di Supabase Dashboard
+### `sailings`
 
-1. Buka **Storage → New Bucket**.
-2. Nama bucket: **`avatars`** (atau sesuaikan env `SUPABASE_AVATAR_BUCKET` di `apps/api/.env`).
-3. Centang **Public bucket** agar `avatar_url` yang dikembalikan Golang API bisa langsung ditampilkan oleh komponen `<FadeImage />` di aplikasi mobile dengan caching `memory-disk`.
-4. Path file yang disimpan backend:
-   ```text
-   {user_id}/avatar.{jpg|png|webp}
-   ```
-   Upload menggunakan header `x-upsert: true`, sehingga foto lama otomatis tertimpa dan menghemat storage.
+| Kolom | Tipe | Keterangan |
+|---|---|---|
+| `id` | UUID PK | |
+| `route_id` | FK → `ferry_routes` | |
+| `depart_time`, `arrive_time` | TEXT `HH:MM[:SS]` | |
+| `duration_label`, `carrier` | TEXT | `carrier` = nama kapal |
+| `price` | INT | harga dasar |
+| `class_prices` | JSONB `{"Kelas": harga}` | |
+| `days_of_week` | JSONB/int[] | `null` = harian; 0=Min..6=Sab |
+| `capacity` | JSONB `{"Kelas": sisa}` | **real-time**, di-decrement saat hold |
+| `capacity_total` | JSONB `{"Kelas": maks}` | diisi migrasi `009` |
+| `active`, `created_at` | | unique `(route_id, depart_time)` |
+
+### `user_points` & `point_transactions`
+
+- `user_points`: `user_id` PK, `balance` INT, `updated_at` — baris di-lock `FOR UPDATE` saat mutasi.
+- `point_transactions`: ledger append-only — `delta`, `reason` (`earn_booking`, `redeem_promo`, …), `booking_id`, `promo_redemption_id`, `note`.
+
+### `promotions`
+
+| Kolom | Tipe | Keterangan |
+|---|---|---|
+| `id` | TEXT PK | slug, mis. `hemat-pulang-pergi` |
+| `tag`, `title`, `sub`, `detail`, `image_url` | TEXT | konten |
+| `point_costs` | JSONB `{"Kelas": poin}` | mode `points` |
+| `max_passengers` | INT | `0` = tanpa batas |
+| `trip_types` | JSONB `["oneway","roundtrip"]` | |
+| `valid_from`, `valid_until` | TIMESTAMPTZ | window kampanye, `NULL` = bebas |
+| `redeem_validity_days` | INT | umur voucher, `NULL` → 30 hari |
+| `benefit_type` | TEXT | `free_ticket` \| `discount` |
+| `discount_type`, `discount_value` | TEXT / NUMERIC | `percent`\|`fixed` |
+| `redeem_mode` | TEXT | `points` \| `claim` |
+| `quota` | INT NULL | total voucher, `NULL` = unlimited |
+| `max_per_user` | INT NULL DEFAULT 1 | maks redeem per user; `NULL` = unlimited |
+| `honor_issued_after_end` | BOOL | voucher terbit tetap berlaku saat promo di-cut |
+| `active`, `sort_order`, `created_at` | | |
+
+### `promo_redemptions`
+
+Voucher per user: `id`, `user_id`, `promo_id`, `class`, `points_cost`, `status` (`issued`/`used`/`expired`), `booking_id`, `expires_at`, plus **snapshot benefit** (`benefit_type`, `discount_type`, `discount_value`) — diisi saat redeem sehingga edit promo belakangan tidak mengubah voucher yang sudah terbit.
+
+### `bookings`
+
+`id`, `user_id`, `sailing_id` (FK), `route_id`, `trip_type`, `class`, `passengers` (JSONB), `qty`, `departure_date`, `return_sailing_id`/`return_departure_date` (roundtrip), `unit_price`, `total_price` (sudah dipotong diskon kupon), `points_used`, `redemption_id` (FK → `promo_redemptions`), `status` (`pending`/`paid`/`expired`/`cancelled`), `payment_expires_at`, `paid_at`, timestamps.
+
+### `payment_transactions`
+
+Satu baris per attempt bayar: `order_id` unik, `method`, `gross_amount`, `fee_amount`, `status` (`pending`/`paid`/`failed`/`expired`/`refunded`), `payment_url`, `gateway_response` JSONB, `refund_required` flag.
+
+## 3. Integritas & Race Safety
+
+- **Kuota promo:** redeem mengunci baris `promotions ... FOR UPDATE` dalam tx → `quota` & `max_per_user` tidak bisa ditembus request konkuren.
+- **Kursi:** `capacity` di-decrement atomik via `jsonb_set` + row lock pada `sailings`; update `capacity_total` admin menghitung ulang sisa = total baru − terjual.
+- **Voucher:** status transisi `issued → used` atomik (`WHERE status='issued'`); release saat cancel/expire mengembalikan ke `issued`/`expired`.
+- **Bayar:** booking di-lock row-level; `ExpirePendingByBooking` menutup attempt lama; webhook idempotent; late-paid me-reattach voucher.
+- **FK proteksi:** `bookings.sailing_id` mencegah hapus sailing yang punya booking (API balas `409` dengan pesan jelas — gunakan `active=false` untuk nonaktifkan).
+
+## 4. Supabase Storage (`avatars`)
+
+- Bucket **`avatars`** (public), limit 5 MB, MIME JPEG/PNG/WebP — dibuat migrasi `003`.
+- Path: `{user_id}/avatar.{jpg|png|webp}`, upload `x-upsert: true` oleh API pakai `SUPABASE_SERVICE_ROLE_KEY` (client tidak perlu write access langsung).
+- `avatar_url` disimpan dengan cache-buster `?t=<unix_ts>`.

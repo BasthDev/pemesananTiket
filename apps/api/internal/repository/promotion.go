@@ -20,7 +20,7 @@ func NewPromotionRepository(db *pgxpool.Pool) *PromotionRepository {
 
 const promoCols = `id, tag, title, sub, detail, image_url, point_costs,
 	max_passengers, trip_types, valid_from, valid_until, redeem_validity_days,
-	benefit_type, discount_type, discount_value, redeem_mode, quota,
+	benefit_type, discount_type, discount_value, redeem_mode, quota, max_per_user,
 	honor_issued_after_end, active, sort_order, created_at`
 
 func scanPromotion(row pgx.Row) (*domain.Promotion, error) {
@@ -29,7 +29,7 @@ func scanPromotion(row pgx.Row) (*domain.Promotion, error) {
 	err := row.Scan(&p.ID, &p.Tag, &p.Title, &p.Sub, &p.Detail, &p.ImageURL,
 		&costsRaw, &p.MaxPassengers, &p.TripTypes, &p.ValidFrom, &p.ValidUntil,
 		&p.RedeemValidityDays, &p.BenefitType, &p.DiscountType, &p.DiscountValue,
-		&p.RedeemMode, &p.Quota, &p.HonorIssuedAfterEnd, &p.Active, &p.SortOrder,
+		&p.RedeemMode, &p.Quota, &p.MaxPerUser, &p.HonorIssuedAfterEnd, &p.Active, &p.SortOrder,
 		&p.CreatedAt)
 	if err != nil {
 		return nil, err
@@ -68,7 +68,7 @@ func (r *PromotionRepository) ListActive(ctx context.Context) ([]domain.Promotio
 		if err := rows.Scan(&p.ID, &p.Tag, &p.Title, &p.Sub, &p.Detail, &p.ImageURL,
 			&costsRaw, &p.MaxPassengers, &p.TripTypes, &p.ValidFrom, &p.ValidUntil,
 			&p.RedeemValidityDays, &p.BenefitType, &p.DiscountType, &p.DiscountValue,
-			&p.RedeemMode, &p.Quota, &p.HonorIssuedAfterEnd, &p.Active, &p.SortOrder,
+			&p.RedeemMode, &p.Quota, &p.MaxPerUser, &p.HonorIssuedAfterEnd, &p.Active, &p.SortOrder,
 			&p.CreatedAt, &redeemed); err != nil {
 			return nil, err
 		}
@@ -109,7 +109,7 @@ func (r *PromotionRepository) ListAll(ctx context.Context) ([]domain.Promotion, 
 		if err := rows.Scan(&p.ID, &p.Tag, &p.Title, &p.Sub, &p.Detail, &p.ImageURL,
 			&costsRaw, &p.MaxPassengers, &p.TripTypes, &p.ValidFrom, &p.ValidUntil,
 			&p.RedeemValidityDays, &p.BenefitType, &p.DiscountType, &p.DiscountValue,
-			&p.RedeemMode, &p.Quota, &p.HonorIssuedAfterEnd, &p.Active, &p.SortOrder,
+			&p.RedeemMode, &p.Quota, &p.MaxPerUser, &p.HonorIssuedAfterEnd, &p.Active, &p.SortOrder,
 			&p.CreatedAt, &redeemed); err != nil {
 			return nil, err
 		}
@@ -168,7 +168,7 @@ func (r *PromotionRepository) GetByIDForUpdate(ctx context.Context, tx pgx.Tx, i
 	`, id).Scan(&p.ID, &p.Tag, &p.Title, &p.Sub, &p.Detail, &p.ImageURL,
 		&costsRaw, &p.MaxPassengers, &p.TripTypes, &p.ValidFrom, &p.ValidUntil,
 		&p.RedeemValidityDays, &p.BenefitType, &p.DiscountType, &p.DiscountValue,
-		&p.RedeemMode, &p.Quota, &p.HonorIssuedAfterEnd, &p.Active, &p.SortOrder,
+		&p.RedeemMode, &p.Quota, &p.MaxPerUser, &p.HonorIssuedAfterEnd, &p.Active, &p.SortOrder,
 		&p.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -189,6 +189,19 @@ func (r *PromotionRepository) CountRedemptionsByPromo(ctx context.Context, tx pg
 	err := tx.QueryRow(ctx, `
 		SELECT COUNT(*) FROM public.promo_redemptions WHERE promo_id = $1
 	`, promoID).Scan(&n)
+	return n, err
+}
+
+// CountRedemptionsByUser menghitung voucher yang pernah diterbitkan admin
+// ini untuk promo tsb — dipakai untuk cek max_per_user. Selalu dipanggil
+// di dalam tx yang sudah memegang lock baris promo (GetByIDForUpdate),
+// sehingga check-then-insert tidak race.
+func (r *PromotionRepository) CountRedemptionsByUser(ctx context.Context, tx pgx.Tx, promoID, userID string) (int, error) {
+	var n int
+	err := tx.QueryRow(ctx, `
+		SELECT COUNT(*) FROM public.promo_redemptions
+		WHERE promo_id = $1 AND user_id = $2
+	`, promoID, userID).Scan(&n)
 	return n, err
 }
 
@@ -325,17 +338,17 @@ func (r *PromotionRepository) Create(ctx context.Context, in *domain.PromoInput)
 			id, tag, title, sub, detail, image_url, point_costs,
 			max_passengers, trip_types, valid_from, valid_until,
 			redeem_validity_days, benefit_type, discount_type, discount_value,
-			redeem_mode, quota, honor_issued_after_end, active, sort_order
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+			redeem_mode, quota, max_per_user, honor_issued_after_end, active, sort_order
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
 		RETURNING `+promoCols,
 		in.ID, in.Tag, in.Title, in.Sub, in.Detail, in.ImageURL, costs,
 		in.MaxPassengers, in.TripTypes, in.ValidFrom, in.ValidUntil,
 		in.RedeemValidityDays, in.BenefitType, in.DiscountType, in.DiscountValue,
-		in.RedeemMode, in.Quota, in.HonorIssuedAfterEnd, promoActiveValue(in.Active), in.SortOrder,
+		in.RedeemMode, in.Quota, in.MaxPerUser, in.HonorIssuedAfterEnd, promoActiveValue(in.Active), in.SortOrder,
 	).Scan(&p.ID, &p.Tag, &p.Title, &p.Sub, &p.Detail, &p.ImageURL, &costsRaw,
 		&p.MaxPassengers, &p.TripTypes, &p.ValidFrom, &p.ValidUntil,
 		&p.RedeemValidityDays, &p.BenefitType, &p.DiscountType, &p.DiscountValue,
-		&p.RedeemMode, &p.Quota, &p.HonorIssuedAfterEnd, &p.Active, &p.SortOrder,
+		&p.RedeemMode, &p.Quota, &p.MaxPerUser, &p.HonorIssuedAfterEnd, &p.Active, &p.SortOrder,
 		&p.CreatedAt)
 	if err != nil {
 		return nil, err
@@ -359,18 +372,18 @@ func (r *PromotionRepository) Update(ctx context.Context, in *domain.PromoInput)
 			point_costs = $7, max_passengers = $8, trip_types = $9,
 			valid_from = $10, valid_until = $11, redeem_validity_days = $12,
 			benefit_type = $13, discount_type = $14, discount_value = $15,
-			redeem_mode = $16, quota = $17, honor_issued_after_end = $18,
-			active = $19, sort_order = $20
+			redeem_mode = $16, quota = $17, max_per_user = $18,
+			honor_issued_after_end = $19, active = $20, sort_order = $21
 		WHERE id = $1
 		RETURNING `+promoCols,
 		in.ID, in.Tag, in.Title, in.Sub, in.Detail, in.ImageURL, costs,
 		in.MaxPassengers, in.TripTypes, in.ValidFrom, in.ValidUntil,
 		in.RedeemValidityDays, in.BenefitType, in.DiscountType, in.DiscountValue,
-		in.RedeemMode, in.Quota, in.HonorIssuedAfterEnd, promoActiveValue(in.Active), in.SortOrder,
+		in.RedeemMode, in.Quota, in.MaxPerUser, in.HonorIssuedAfterEnd, promoActiveValue(in.Active), in.SortOrder,
 	).Scan(&p.ID, &p.Tag, &p.Title, &p.Sub, &p.Detail, &p.ImageURL, &costsRaw,
 		&p.MaxPassengers, &p.TripTypes, &p.ValidFrom, &p.ValidUntil,
 		&p.RedeemValidityDays, &p.BenefitType, &p.DiscountType, &p.DiscountValue,
-		&p.RedeemMode, &p.Quota, &p.HonorIssuedAfterEnd, &p.Active, &p.SortOrder,
+		&p.RedeemMode, &p.Quota, &p.MaxPerUser, &p.HonorIssuedAfterEnd, &p.Active, &p.SortOrder,
 		&p.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil

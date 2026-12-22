@@ -94,6 +94,18 @@ func (s *PromotionService) RedeemPromo(ctx context.Context, userID, promoID, cla
 		}
 	}
 
+	// Batas redeem per user — baris promo sudah di-lock FOR UPDATE di
+	// tx ini, jadi count+insert terserialisasi per promo (no race).
+	if promo.MaxPerUser != nil {
+		n, err := s.repo.CountRedemptionsByUser(ctx, tx, promoID, userID)
+		if err != nil {
+			return nil, err
+		}
+		if n >= *promo.MaxPerUser {
+			return nil, ErrPromoUserLimit
+		}
+	}
+
 	cost := 0
 	if promo.RedeemMode != "claim" {
 		c, ok := promo.PointCosts[class]
@@ -181,12 +193,21 @@ func (s *PromotionService) validatePromoInput(in *domain.PromoInput, creating bo
 	if in.Quota != nil && *in.Quota <= 0 {
 		return ErrInvalidInput
 	}
+	if in.MaxPerUser != nil && *in.MaxPerUser <= 0 {
+		return ErrInvalidInput
+	}
 	return nil
 }
 
 func (s *PromotionService) CreatePromo(ctx context.Context, in *domain.PromoInput) (*domain.Promotion, error) {
 	if err := s.validatePromoInput(in, true); err != nil {
 		return nil, err
+	}
+	// Default 1x redeem per user bila admin tidak mengisi — mencegah
+	// satu akun menghabiskan kuota promo.
+	if in.MaxPerUser == nil {
+		one := 1
+		in.MaxPerUser = &one
 	}
 	p, err := s.repo.Create(ctx, in)
 	if isUniqueViolation(err) {

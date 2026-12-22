@@ -23,6 +23,9 @@ type Promotion struct {
 	DiscountValue      *float64       `json:"discount_value"` // persen atau IDR
 	RedeemMode         string         `json:"redeem_mode"`    // points | claim
 	Quota              *int           `json:"quota"`           // NULL = unlimited
+	// MaxPerUser membatasi berapa kali satu user boleh redeem promo ini.
+	// NULL = unlimited; DEFAULT di DB = 1.
+	MaxPerUser *int `json:"max_per_user"`
 	// StockRemaining dihitung saat list (quota - terpakai); nil = tanpa quota.
 	StockRemaining       *int  `json:"stock_remaining,omitempty"`
 	HonorIssuedAfterEnd  bool  `json:"honor_issued_after_end"`
@@ -50,6 +53,7 @@ type PromoInput struct {
 	DiscountValue      *float64       `json:"discount_value"`
 	RedeemMode         string         `json:"redeem_mode"`
 	Quota              *int           `json:"quota"`
+	MaxPerUser         *int           `json:"max_per_user"`
 	HonorIssuedAfterEnd bool          `json:"honor_issued_after_end"`
 	Active             *bool          `json:"active"`
 	SortOrder          int            `json:"sort_order"`

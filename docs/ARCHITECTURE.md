@@ -5,38 +5,41 @@
 ```mermaid
 flowchart LR
   subgraph Mobile["apps/mobile (Expo + React Native)"]
-    Screens["Screens: index, auth, verify-otp, profile, change-password"]
+    Screens["Screens: Beranda, Pesan, Promo, Kupon Saya, Tiket, Profil"]
     Toast["PopupHost (Toast Notification)"]
     AuthCtx["AuthProvider (lib/auth.tsx)"]
-    AuthSvc["AuthService (services/auth.service.ts)"]
-    UserSvc["UserService (services/user.service.ts)"]
+    AuthSvc["AuthService → Supabase Auth"]
     ApiCli["apiClient (JSON + Multipart)"]
+    Svcs["Services: trips, bookings, payments, points, promotions"]
   end
 
   subgraph Supabase["Supabase"]
     SBAuth["Supabase Auth (Email + OTP)"]
-    SBDB["PostgreSQL (public.profiles)"]
+    SBDB["PostgreSQL (profiles, trips, bookings, promos, poin)"]
     SBStorage["Supabase Storage (bucket: avatars)"]
   end
 
   subgraph API["apps/api (Golang)"]
     CORS["CORS Middleware"]
     JWT["JWT Middleware (ES256 JWKS / HS256)"]
-    ProfileH["ProfileHandler"]
-    ProfileSvc["ProfileService"]
-    StorageSvc["StorageService (Service Role Key)"]
-    Repo["ProfileRepository (pgxpool)"]
+    Admin["AdminOnly Middleware (ADMIN_EMAILS)"]
+    Handlers["Handlers: profile, trip, booking, payment, points, promotion"]
+    Services["Services: validasi bisnis + coupon engine"]
+    Repos["Repositories (pgxpool, tx + row locks)"]
+    Midtrans["Gateway: Midtrans Snap / QRIS test / mock"]
   end
+
+  AdminWeb["Web Admin (eksternal)"]
 
   Screens --> Toast
   Screens --> AuthCtx
-  AuthCtx --> AuthSvc
-  AuthSvc -- "Direct Auth" --> SBAuth
-  Screens --> UserSvc
-  UserSvc --> ApiCli
-  ApiCli -- "Bearer JWT" --> CORS --> JWT --> ProfileH
-  ProfileH --> ProfileSvc --> Repo --> SBDB
-  ProfileH --> StorageSvc --> SBStorage
+  AuthCtx --> AuthSvc -- "Direct Auth" --> SBAuth
+  Screens --> Svcs --> ApiCli
+  ApiCli -- "Bearer JWT" --> CORS --> JWT
+  JWT --> Handlers --> Services --> Repos --> SBDB
+  AdminWeb -- "Bearer JWT admin" --> JWT --> Admin --> Handlers
+  Handlers --> Midtrans
+  Handlers --> SBStorage
 ```
 
 ## Struktur Monorepo
@@ -47,37 +50,29 @@ nyx-project/
 │   ├── api/                         # Backend Golang
 │   │   ├── cmd/server/main.go       # Entrypoint HTTP server + timeout
 │   │   ├── internal/
-│   │   │   ├── config/config.go     # Loader environment variables
+│   │   │   ├── config/config.go     # Env loader (DB, Supabase, payment, ADMIN_EMAILS)
 │   │   │   ├── database/postgres.go # Koneksi pgxpool
-│   │   │   ├── domain/profile.go    # Struct Profile & UpsertProfileInput
-│   │   │   ├── handler/profile.go   # GET/PUT /profile & POST /profile/avatar
+│   │   │   ├── domain/              # Struct: profile, trip, booking, payment, points, promotion
+│   │   │   ├── gateway/             # midtrans.go, qris.go, testpay.go
+│   │   │   ├── handler/             # HTTP handlers per domain
 │   │   │   ├── middleware/
 │   │   │   │   ├── auth.go          # Verifikasi JWT Supabase (JWKS ECDSA / HMAC)
-│   │   │   │   └── cors.go          # Middleware CORS
-│   │   │   ├── repository/profile.go# Query SQL ke public.profiles
-│   │   │   ├── router/router.go     # Registrasi route & dependency wiring
-│   │   │   └── service/
-│   │   │       ├── profile.go       # Business logic profil
-│   │   │       └── storage.go       # Upload ke Supabase Storage REST API
-│   │   ├── migrations/
-│   │   │   ├── 001_profiles.sql
-│   │   │   └── 002_profile_birth_gender.sql
+│   │   │   │   ├── cors.go          # Middleware CORS
+│   │   │   │   └── admin.go         # Gate email ADMIN_EMAILS untuk /admin/*
+│   │   │   ├── repository/          # Query SQL (tx-aware, row locks)
+│   │   │   ├── router/router.go     # Registrasi semua route
+│   │   │   └── service/             # Business logic + error sentinels
+│   │   ├── migrations/              # 001–013 skema Supabase Postgres
+│   │   ├── deploy/                  # systemd unit + nginx conf (VPS)
 │   │   ├── Dockerfile
 │   │   └── go.mod
 │   └── mobile/                      # Aplikasi Expo React Native
 │       └── src/
 │           ├── app/                 # Expo Router screens
-│           │   ├── _layout.tsx      # Root providers + PopupHost toast
-│           │   ├── index.tsx        # Home / ringkasan profil
-│           │   ├── auth.tsx         # Login & Register
-│           │   ├── verify-otp.tsx   # Verifikasi OTP 6 digit
-│           │   ├── profile.tsx      # Edit profil & upload foto
-│           │   └── change-password.tsx
-│           ├── components/          # Komponen UI adaptasi mandorajav2
-│           │   └── app-ui/          # Re-export barrel + DatePicker/GenderDropdown
-│           ├── config/              # env.ts & network.ts (auto-resolve host)
-│           ├── lib/                 # auth.tsx, apiClient.ts, supabase.ts, theme.ts, utils.ts, imagePicker.ts
-│           └── services/            # auth.service.ts & user.service.ts
+│           ├── components/          # UI components (app-ui, CouponCard, dll)
+│           ├── config/              # env.ts & network.ts
+│           ├── lib/                 # auth.tsx, apiClient.ts, supabase.ts, theme, utils
+│           └── services/            # auth, user, trips, bookings, payments, points, promotions
 ├── docs/                            # Dokumentasi proyek
 ├── docker-compose.yml
 └── package.json
@@ -87,8 +82,36 @@ nyx-project/
 
 | Domain | Ditangani Oleh | Catatan |
 | :--- | :--- | :--- |
-| Sign In / Sign Up / Logout | Mobile → Supabase Auth | Direct via `@supabase/supabase-js` |
-| Kirim / Verifikasi / Resend OTP | Mobile → Supabase Auth | Token 6 digit melalui email |
+| Sign In / Sign Up / Logout / OTP | Mobile → Supabase Auth | Direct via `@supabase/supabase-js` |
 | Ganti Password | Mobile → Supabase Auth | Verifikasi password lama dulu |
-| Baca & Ubah Profil | Mobile → Golang API → PostgreSQL | Wajib header `Authorization: Bearer <access_token>` |
-| Upload Foto Profil (Avatar) | Mobile → Golang API → Supabase Storage | File dikompres di mobile, divalidasi di Go (max 5 MB) |
+| Profil & Avatar | Mobile → API → PostgreSQL + Storage | Avatar max 5 MB, MIME divalidasi server |
+| Katalog rute/jadwal kapal | API → `ferry_routes` + `sailings` | `capacity` = sisa kursi real-time |
+| Admin inventory (rute, jadwal, harga, kelas, kapal) | Web admin → `/api/v1/admin/*` | CRUD penuh; hapus diblokir bila sudah ada booking |
+| Promo/kupon (coupon engine) | API → `promotions` + `promo_redemptions` | Benefit `free_ticket`/`discount`, mode `points`/`claim`, `quota`, `max_per_user`, window kampanye |
+| Booking | API → `bookings` | Hold atomik, kursi di-reserve, voucher divalidasi ulang |
+| Pembayaran | API → gateway (Midtrans/QRIS test/mock) | Webhook signature-verified, idempotent settle |
+| Poin member | API → `user_points` + `point_transactions` | Ledger append-only, balance di-lock saat mutasi |
+
+## Alur Kritis
+
+### Hold → Bayar → Settle
+
+1. `POST /bookings/hold` — validasi promo (masih aktif? kuota? max_per_user? pax? trip_type? kelas?), reserve kursi atomik, kunci voucher `issued→used` bila `redemption_id` ada, `total_price` dipotong benefit kupon.
+2. `POST /bookings/{id}/pay` — `mode:"paid"` langsung lunas (gratis/mock); `mode:"redirect"` kembalikan Snap URL; `mode:"test"` QRIS dummy.
+3. Webhook Midtrans / test settle — verifikasi signature + status gateway + gross amount → settle atomik (booking `paid`, poin `earn_booking`). Booking expired tapi dibayar → late-paid revive + voucher re-attach.
+4. Cancel/expire — kursi dikembalikan, voucher kembali `issued`/`expired`, attempt pembayaran pending ditutup.
+
+### Coupon Engine
+
+- `redeem_mode=points`: user tukar poin (`point_costs` per kelas) → saldo dicek `FOR UPDATE`.
+- `redeem_mode=claim`: klaim gratis, tetap makan `quota` global.
+- `quota` & `max_per_user` dicek di dalam tx dengan baris promo `FOR UPDATE` → tidak bisa race.
+- Voucher menyimpan snapshot benefit → edit promo tidak mengubah voucher terbit.
+- `honor_issued_after_end=true` → voucher tetap bisa dipakai walau promo sudah di-cut.
+
+## Deployment
+
+- **API:** VPS `api.basthstudio.my.id`, systemd `nyx-api`, di belakang nginx + Cloudflare WARP. Env di `/opt/nyx-api/.env`.
+- **DB/Auth/Storage:** Supabase project `ngijvoaaxuaswgvvcxpg`.
+- **Mobile:** Expo, env `EXPO_PUBLIC_API_URL` menunjuk API produksi.
+- Migrasi SQL di-apply manual ke Supabase (via `DATABASE_URL` pooler) — selalu backup dulu.

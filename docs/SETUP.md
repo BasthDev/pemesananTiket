@@ -20,6 +20,14 @@ SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_JWT_SECRET=<jwt-secret-dari-dashboard>
 SUPABASE_SERVICE_ROLE_KEY=<service-role-key-rahasia>
 SUPABASE_AVATAR_BUCKET=avatars
+ADMIN_EMAILS=admin@example.com
+
+# Payment gateway (opsional — kosong = mock, pay langsung lunas)
+PAYMENT_PROVIDER=midtrans        # midtrans | test | ""
+MIDTRANS_SERVER_KEY=
+MIDTRANS_IS_PRODUCTION=false
+TEST_QRIS_MERCHANT_ID=
+TEST_QRIS_MERCHANT_NAME=
 ```
 
 ### Mobile (`apps/mobile/.env`)

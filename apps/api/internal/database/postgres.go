@@ -16,7 +16,10 @@ func NewPostgres(ctx context.Context, connString string) (*pgxpool.Pool, error) 
 		return nil, fmt.Errorf("parse db config: %w", err)
 	}
 
-	maxConns := int32(8)
+	// Default 12: Supabase pooler plan ini max 15 client connections total
+	// (pool_size) — pool lebih besar memicu EMAXCONNSESSION → error 500.
+	// Sisa slot untuk migrasi/script admin.
+	maxConns := int32(12)
 	if v := os.Getenv("DB_MAX_CONNS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			maxConns = int32(n)

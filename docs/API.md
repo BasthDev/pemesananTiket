@@ -1,14 +1,25 @@
 # Referensi Golang API (`apps/api`)
 
+Base URL produksi: `https://api.basthstudio.my.id`
 Base URL default lokal: `http://<HOST>:8080/api/v1`
 
-Semua endpoint `/api/v1/*` wajib menyertakan header:
+Semua endpoint `/api/v1/*` (kecuali `POST /api/v1/payments/midtrans/notify`) wajib menyertakan header:
 
 ```http
 Authorization: Bearer <supabase_access_token>
 ```
 
 Middleware memverifikasi JWT menggunakan **ES256 (JWKS Supabase `/auth/v1/.well-known/jwks.json`)** atau **HS256 (`SUPABASE_JWT_SECRET`)**.
+
+Endpoint `/api/v1/admin/*` additionally wajib email user ada di env `ADMIN_EMAILS` (comma-separated). User biasa → `403 admin only`.
+
+Format error umum:
+
+```json
+{ "error": "pesan error dalam bahasa Indonesia" }
+```
+
+Kode status: `400` input tidak valid · `401` token tidak valid · `402` poin tidak cukup · `403` bukan admin · `404` tidak ditemukan · `409` state/kursi/kuota konflik · `429`-style limit pakai `400` · `502` gateway eksternal gagal.
 
 ---
 
@@ -18,37 +29,27 @@ Middleware memverifikasi JWT menggunakan **ES256 (JWKS Supabase `/auth/v1/.well-
 - **Auth:** Tidak diperlukan
 - **Response `200 OK`:**
 ```json
-{
-  "status": "ok",
-  "db": "connected"
-}
+{ "status": "ok", "db": "connected" }
 ```
-- **Response `503 Service Unavailable`:**
-```json
-{
-  "status": "db_down"
-}
-```
+- **Response `503`:** `{ "status": "db_down" }`
 
 ---
 
-## 2. Ambil Profil Saya
+## 2. Profil
+
+### 2.1 Ambil Profil Saya
 
 - **Endpoint:** `GET /api/v1/profile`
 - **Auth:** Bearer JWT
 - **Response `200 OK`:**
 ```json
 {
-  "auth": {
-    "id": "uuid-user",
-    "email": "user@example.com",
-    "role": "authenticated"
-  },
+  "auth": { "id": "uuid-user", "email": "user@example.com", "role": "authenticated" },
   "profile": {
     "user_id": "uuid-user",
     "full_name": "Nama Lengkap",
     "username": "nyxuser",
-    "bio": "Halo, saya pengguna NYX",
+    "bio": "Halo",
     "avatar_url": "https://<project>.supabase.co/storage/v1/object/public/avatars/<uid>/avatar.jpg?t=1700000000",
     "birth_date": "2000-05-10",
     "age": 26,
@@ -60,14 +61,11 @@ Middleware memverifikasi JWT menggunakan **ES256 (JWKS Supabase `/auth/v1/.well-
 }
 ```
 
----
-
-## 3. Buat / Perbarui Profil
+### 2.2 Buat / Perbarui Profil
 
 - **Endpoint:** `PUT /api/v1/profile`
 - **Auth:** Bearer JWT
-- **Content-Type:** `application/json`
-- **Request Body:**
+- **Body:**
 ```json
 {
   "full_name": "Nama Lengkap",
@@ -79,29 +77,351 @@ Middleware memverifikasi JWT menggunakan **ES256 (JWKS Supabase `/auth/v1/.well-
   "extra": {}
 }
 ```
-- **Catatan:** Jika `avatar_url` kosong atau tidak dikirim, backend **tidak menimpa** `avatar_url` yang sudah tersimpan.
-- **Response `200 OK`:** Mengembalikan objek `Profile` terbaru.
-- **Error Umum:**
-  - `400 Bad Request` — JSON tidak valid.
-  - `401 Unauthorized` — Token kosong/tidak valid.
-  - `409 Conflict` — `username already taken`.
+- **Catatan:** `avatar_url` tidak ditimpa bila kosong/tidak dikirim. `username` unik → `409`.
 
----
-
-## 4. Upload Foto Profil (Avatar)
+### 2.3 Upload Foto Profil
 
 - **Endpoint:** `POST /api/v1/profile/avatar`
 - **Auth:** Bearer JWT
-- **Content-Type:** `multipart/form-data`
-- **Form Field:** `avatar` (file gambar)
-- **Validasi Server:**
-  - Maksimal ukuran file: **5 MB**.
-  - Format MIME yang diizinkan: `image/jpeg`, `image/png`, `image/webp` (dideteksi via `http.DetectContentType`).
-- **Proses Backend:**
-  1. Upload bytes ke Supabase Storage `{SUPABASE_URL}/storage/v1/object/{SUPABASE_AVATAR_BUCKET}/{user_id}/avatar.{ext}` dengan `x-upsert: true`.
-  2. Simpan URL publik ke kolom `public.profiles.avatar_url` (dengan query cache-buster `?t=<unix_ts>`).
-  3. Kembalikan objek `Profile` terbaru.
-- **Response `200 OK`:** Objek `Profile` terbaru dengan `avatar_url` terupdate.
-- **Error Umum:**
-  - `400 Bad Request` — File kosong, melebihi 5 MB, field `avatar` hilang, atau format gambar tidak didukung.
-  - `502 Bad Gateway` — Gagal mengunggah ke Supabase Storage (misalnya bucket belum ada atau `SUPABASE_SERVICE_ROLE_KEY` belum diset).
+- **Content-Type:** `multipart/form-data`, field `avatar`
+- **Validasi:** maks **5 MB**, MIME `image/jpeg|png|webp` (deteksi via `http.DetectContentType`)
+- **Proses:** upload ke Supabase Storage bucket `avatars` path `{user_id}/avatar.{ext}` (`x-upsert: true`), simpan URL + cache-buster `?t=<unix_ts>` ke `profiles.avatar_url`.
+- **Response `200`:** objek `Profile` terbaru.
+
+---
+
+## 3. Trips (Rute & Jadwal Kapal)
+
+### 3.1 Daftar Rute + Jadwal
+
+- **Endpoint:** `GET /api/v1/trips/routes`
+- **Auth:** Bearer JWT
+- **Response `200 OK`:**
+```json
+{
+  "routes": [
+    {
+      "id": "bandaaceh-sabang",
+      "from_name": "Banda Aceh",
+      "to_name": "Sabang",
+      "active": true,
+      "sort_order": 1,
+      "sailings": [
+        {
+          "id": "uuid",
+          "route_id": "bandaaceh-sabang",
+          "depart_time": "09:30",
+          "arrive_time": "10:15",
+          "duration": "± 45 mnt",
+          "carrier": "KM Express Bahari 5",
+          "price": 98000,
+          "class_prices": { "Ekonomi": 98000, "Kabin": 98000, "Suite": 123000 },
+          "days_of_week": null,
+          "capacity": { "Ekonomi": 42, "Kabin": 18, "Suite": 5 },
+          "capacity_total": { "Ekonomi": 60, "Kabin": 30, "Suite": 10 },
+          "available": { "Ekonomi": 42, "Kabin": 18, "Suite": 5 },
+          "active": true,
+          "created_at": "2026-01-01T00:00:00Z"
+        }
+      ]
+    }
+  ]
+}
+```
+
+**Semantik field `sailings`:**
+
+| Field | Arti |
+|---|---|
+| `capacity` | **sisa kursi real-time** per kelas (berkurang saat booking hold) |
+| `capacity_total` | kapasitas maksimum per kelas |
+| `available` | alias `capacity` (sisa kursi) untuk client |
+| `days_of_week` | `null`/kosong = tiap hari; `[0..6]` = Min..Sab |
+| `class_prices` | harga per kelas (`Ekonomi`, `Kabin`, `Suite`) |
+| `carrier` | nama kapal |
+
+Hanya rute & jadwal `active = true` dan dalam `days_of_week` yang muncul.
+
+---
+
+## 4. Promosi & Kupon (Coupon Engine)
+
+### 4.1 Model Promo
+
+Setiap promo punya benefit + aturan yang ditegakkan server-side saat redeem **dan** saat hold booking:
+
+| Field | Tipe | Arti |
+|---|---|---|
+| `id` | string | slug unik, mis. `hemat-pulang-pergi` |
+| `tag`, `title`, `sub`, `detail`, `image_url` | — | konten tampilan |
+| `point_costs` | `{"Kelas": poin}` | biaya poin per kelas (mode `points`) |
+| `max_passengers` | int | maks penumpang per voucher; `0` = tidak dibatasi |
+| `trip_types` | `["oneway","roundtrip"]` | tipe perjalanan yang diizinkan |
+| `valid_from` / `valid_until` | timestamp | periode kampanye; `null` = bebas |
+| `redeem_validity_days` | int | umur voucher sejak diterbitkan; `null` = 30 hari |
+| `benefit_type` | `free_ticket` \| `discount` | jenis benefit |
+| `discount_type` / `discount_value` | `percent`\|`fixed` / angka | hanya untuk `discount` |
+| `redeem_mode` | `points` \| `claim` | tukar poin, atau klaim gratis |
+| `quota` | int | total voucher yang boleh terbit; `null` = unlimited |
+| `stock_remaining` | int | dihitung API: `quota - terpakai` (response only) |
+| `max_per_user` | int | maks redeem per user per promo; `null` = unlimited; **default 1** |
+| `honor_issued_after_end` | bool | voucher terbit tetap berlaku walau promo di-cut/berakhir |
+| `active`, `sort_order`, `created_at` | — | kontrol visibilitas |
+
+### 4.2 Daftar Promo Aktif
+
+- **Endpoint:** `GET /api/v1/promotions`
+- **Auth:** Bearer JWT
+- **Response `200`:** `{ "promotions": [Promotion] }` — hanya `active` + dalam window kampanye. Jika `stock_remaining = 0` → tombol redeem harus disabled ("Voucher telah habis").
+
+### 4.3 Redeem / Klaim Kupon
+
+- **Endpoint:** `POST /api/v1/promotions/{id}/redeem`
+- **Auth:** Bearer JWT
+- **Body:** `{ "class": "Ekonomi" }` — harus ada di `point_costs` (mode `points`) atau salah satu kelas valid.
+- **Response `201`:** objek `PromoRedemption`:
+```json
+{
+  "id": "uuid",
+  "user_id": "uuid",
+  "promo_id": "hemat-pulang-pergi",
+  "class": "Ekonomi",
+  "points_cost": 0,
+  "status": "issued",
+  "booking_id": null,
+  "expires_at": "2027-01-21T00:00:00Z",
+  "created_at": "2026-12-22T00:00:00Z",
+  "benefit_type": "discount",
+  "discount_type": "percent",
+  "discount_value": 10
+}
+```
+- **Error:**
+  - `404` promo tidak ada/nonaktif/di luar periode
+  - `400 kuota voucher promo ini sudah habis` — `quota` global tercapai
+  - `400 batas redeem promo ini untuk akunmu sudah tercapai` — `max_per_user` tercapai
+  - `402 poin tidak cukup` — mode `points`, saldo kurang
+- **Race safety:** baris promo di-lock `SELECT ... FOR UPDATE` dalam transaksi → quota & max_per_user tidak bisa ditembus request bersamaan (terverifikasi: 5 claim konkuren → tepat 1 sukses saat sisa 1).
+
+### 4.4 Voucher Saya
+
+- **Endpoint:** `GET /api/v1/redemptions/me`
+- **Auth:** Bearer JWT
+- **Response `200`:** `{ "redemptions": [PromoRedemption] }` — max 50 terbaru.
+- **Status voucher:** `issued` (belum dipakai) → `used` (terpakai booking) → `expired`. Voucher `issued` yang `expires_at` lewat tetap dihitung kuota tapi tidak bisa dipakai saat hold.
+
+---
+
+## 5. Poin Member
+
+### 5.1 Saldo & Riwayat Poin
+
+- **Endpoint:** `GET /api/v1/points/me?limit=50`
+- **Auth:** Bearer JWT
+- **Response `200`:**
+```json
+{
+  "balance": 1250,
+  "transactions": [
+    {
+      "id": "uuid",
+      "user_id": "uuid",
+      "delta": -100,
+      "reason": "redeem_promo",
+      "booking_id": null,
+      "promo_redemption_id": "uuid",
+      "note": "Tukar poin promo Hemat Tiket Pulang-Pergi",
+      "created_at": "2026-12-22T00:00:00Z"
+    }
+  ]
+}
+```
+- `reason`: `earn_booking` (poin dari pembayaran), `redeem_promo`, dll.
+
+---
+
+## 6. Booking & Pembayaran
+
+### 6.1 Hold Booking (buat pesanan)
+
+- **Endpoint:** `POST /api/v1/bookings/hold`
+- **Auth:** Bearer JWT
+- **Body:**
+```json
+{
+  "sailing_id": "uuid",
+  "departure_date": "2026-12-25",
+  "trip_type": "roundtrip",
+  "class": "Ekonomi",
+  "qty": 1,
+  "redemption_id": "uuid-voucher",
+  "return_sailing_id": "uuid",
+  "return_departure_date": "2026-12-28",
+  "passengers": [
+    { "title": "Mr", "name": "Budi Santoso", "nationality": "Indonesia", "passport": "" }
+  ]
+}
+```
+- **Aturan server-side:**
+  - `qty` harus sama dengan `len(passengers)` dan `<= promo.max_passengers` (bila voucher dipakai).
+  - `trip_type` harus ada di `promo.trip_types` (bila voucher dipakai).
+  - `class` harus cocok dengan `redemption.class`.
+  - Promo induk voucher dicek ulang: nonaktif/di-cut → `400 redeem promo tidak valid atau sudah dipakai` — **kecuali** `honor_issued_after_end = true`.
+  - Benefit `discount` → `total_price` dipotong sesuai snapshot di voucher; `free_ticket` → `total_price = 0`.
+  - Kursi di-`ReserveSeats` atomik (`jsonb_set` + row lock) → tidak bisa oversell.
+- **Response `201`:** objek `Booking` (status `pending`, ada `payment_expires_at`).
+- **Error:** `409 kursi untuk kelas ini sudah penuh`, `400 input tidak valid`, `404 data tidak ditemukan`.
+
+### 6.2 Daftar Booking Saya
+
+- **Endpoint:** `GET /api/v1/bookings/me`
+- **Response `200`:** `{ "bookings": [Booking] }`
+
+### 6.3 Detail Booking
+
+- **Endpoint:** `GET /api/v1/bookings/{id}`
+- **Response `200`:** objek `Booking`.
+
+### 6.4 Mulai Pembayaran
+
+- **Endpoint:** `POST /api/v1/bookings/{id}/pay`
+- **Auth:** Bearer JWT
+- **Body (opsional):** `{ "return_url": "nyxapp://payment-return" }` — deep-link kembali ke app.
+- **Response `200`** — `PayResult`:
+```json
+{
+  "mode": "redirect",
+  "booking": { "...": "Booking" },
+  "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/...",
+  "order_id": "uuid-transaksi"
+}
+```
+- **`mode` yang mungkin:**
+  - `paid` — booking gratis (kupon `free_ticket`) atau provider `mock` → langsung lunas, Midtrans dilewati.
+  - `redirect` — buka `redirect_url` (Snap Midtrans / QRIS), lalu polling `GET /bookings/{id}` sampai `status = "paid"` (di-settle webhook).
+  - `test` — provider `test` (dev only): `qr_code` + `order_id` untuk `POST /payments/test/settle`.
+- **Error:** booking bukan milik user / status salah → `400/409`.
+
+### 6.5 Batalkan Booking
+
+- **Endpoint:** `POST /api/v1/bookings/{id}/cancel`
+- **Response `200`:** Booking dengan `status = "cancelled"`. Kursi dikembalikan, voucher `used` → kembali `issued` (atau `expired` bila voucher sendiri sudah lewat `expires_at`).
+
+### 6.6 Webhook Midtrans (tanpa auth user)
+
+- **Endpoint:** `POST /api/v1/payments/midtrans/notify`
+- **Auth:** verifikasi signature Midtrans + `GET /v2/{order_id}/status` ke API Midtrans + cek `gross_amount`.
+- **Proses:** idempotent — booking di-lock row-level, transaksi `pending` di-`ExpirePendingByBooking`, settle atomik: `status=paid`, kursi tetap ter-reserve, poin `earn_booking` dicatat.
+- **Late payment:** booking sempat expired → pembayaran tetap dihonor, voucher di-reattach (`ReattachRedemptionUsed`); kalau voucher sudah terpakai booking lain → tetap settle + tercatat di log untuk audit.
+
+### 6.7 Test Settle (dev only)
+
+- **Endpoint:** `POST /api/v1/payments/test/settle`
+- **Auth:** Bearer JWT + hanya aktif bila `PAYMENT_PROVIDER=test`
+- **Body:** `{ "order_id": "uuid-transaksi" }`
+- Mensimulasikan pembayaran QRIS test — **tidak ada di production**.
+
+---
+
+## 7. Admin API (integrasi web admin)
+
+Semua endpoint admin butuh `Authorization: Bearer <token user dengan email di ADMIN_EMAILS>`.
+
+### 7.1 Promotions CRUD
+
+```
+GET    /api/v1/admin/promotions        → semua promo + stock_remaining
+POST   /api/v1/admin/promotions        → buat promo (body = PromoInput)
+PUT    /api/v1/admin/promotions/{id}   → update promo (body = PromoInput, full payload)
+DELETE /api/v1/admin/promotions/{id}   → hapus promo
+```
+
+**Contoh body create:**
+```json
+{
+  "id": "promo-lebaran-2026",
+  "tag": "Promo",
+  "title": "Diskon Lebaran 15%",
+  "sub": "Hemat untuk mudik",
+  "detail": "...",
+  "image_url": "https://...",
+  "point_costs": {},
+  "max_passengers": 4,
+  "trip_types": ["oneway", "roundtrip"],
+  "valid_from": "2026-03-01T00:00:00Z",
+  "valid_until": "2026-03-31T23:59:59Z",
+  "redeem_validity_days": 30,
+  "benefit_type": "discount",
+  "discount_type": "percent",
+  "discount_value": 15,
+  "redeem_mode": "claim",
+  "quota": 100,
+  "max_per_user": 1,
+  "honor_issued_after_end": false,
+  "active": true,
+  "sort_order": 3
+}
+```
+
+Validasi server: `benefit_type` ∈ {`free_ticket`,`discount`}, `discount` butuh `discount_type`+`discount_value` valid (percent ≤ 100), `redeem_mode` ∈ {`points`,`claim`} — mode `points` wajib `point_costs` non-empty, `quota`/`max_per_user` > 0 bila diisi, `max_per_user` kosong saat create → default **1**.
+
+### 7.2 Routes CRUD
+
+```
+GET    /api/v1/admin/routes       → semua rute + jadwal (termasuk nonaktif)
+POST   /api/v1/admin/routes       → buat rute
+PUT    /api/v1/admin/routes/{id}  → update rute
+DELETE /api/v1/admin/routes/{id}  → hapus (409 bila punya sailing/booking)
+```
+
+**Body route:** `{ "id": "slug", "from_name": "Banda Aceh", "to_name": "Sabang", "active": true, "sort_order": 1 }`
+
+### 7.3 Sailings CRUD (jadwal kapal)
+
+```
+GET    /api/v1/admin/sailings       → semua jadwal flat + from_name/to_name
+POST   /api/v1/admin/sailings       → buat jadwal
+PUT    /api/v1/admin/sailings/{id}  → update jadwal
+DELETE /api/v1/admin/sailings/{id}  → hapus (409 bila sudah ada booking)
+```
+
+**Body sailing:**
+```json
+{
+  "route_id": "bandaaceh-sabang",
+  "depart_time": "09:30",
+  "arrive_time": "10:15",
+  "duration_label": "± 45 mnt",
+  "carrier": "KM Express Bahari 5",
+  "price": 98000,
+  "class_prices": { "Ekonomi": 98000, "Kabin": 98000, "Suite": 123000 },
+  "days_of_week": null,
+  "capacity": { "Ekonomi": 60, "Kabin": 30, "Suite": 10 },
+  "active": true
+}
+```
+
+**Semantik `capacity` saat update:** diinterpretasikan sebagai **total kursi baru** per kelas. Server menghitung `sisa = total_baru − terjual` per kelas → kursi terjual tidak pernah hilang/terhitung dobel. `capacity_total` di DB = maks, `capacity` = sisa real-time.
+
+**Validasi:** format jam `HH:MM[:SS]`, kelas ∈ {`Ekonomi`,`Kabin`,`Suite`}, `days_of_week` ⊆ 0–6, unique `(route_id, depart_time)` → `400` bila duplikat.
+
+---
+
+## 8. Environment Variables Backend
+
+```env
+PORT=8080
+DATABASE_URL=postgresql://...pooler.supabase.com:5432/postgres
+SUPABASE_URL=https://<project>.supabase.co
+SUPABASE_JWT_SECRET=<jwt-secret>
+SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
+SUPABASE_AVATAR_BUCKET=avatars
+ADMIN_EMAILS=admin@example.com
+
+# Payment
+PAYMENT_PROVIDER=midtrans        # midtrans | test | "" (mock → pay langsung lunas)
+MIDTRANS_SERVER_KEY=<key>
+MIDTRANS_IS_PRODUCTION=false
+TEST_QRIS_MERCHANT_ID=...
+TEST_QRIS_MERCHANT_NAME=...
+```
