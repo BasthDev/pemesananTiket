@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -41,6 +42,11 @@ export function HeaderProvider({ children }: { children: ReactNode }) {
   const register = useCallback((id: number, config: HeaderConfig | null, focused: boolean) => {
     setEntries((prev) => {
       const idx = prev.findIndex((e) => e.id === id);
+      // Skip update bila tidak ada perubahan — mencegah re-render
+      // header yang tidak perlu setiap render screen.
+      if (idx !== -1 && prev[idx].config === config && prev[idx].focused === focused) {
+        return prev;
+      }
       if (idx === -1) return [...prev, { id, config, focused }];
       const next = prev.slice();
       next[idx] = { id, config, focused };
@@ -74,14 +80,41 @@ export function useHeaderConfig(): HeaderConfig | null {
   return entries[entries.length - 1]?.config ?? null;
 }
 
+// Signature stabil untuk field primitif config — ReactNode (leading/
+// trailing) tidak bisa di-deps, jadi cukup kehadirannya yang dihitung.
+// Config terbaru selalu diambil dari ref, jadi node tidak pernah basi.
+function headerSignature(config: HeaderConfig | null): string {
+  if (!config) return 'null';
+  return JSON.stringify({
+    t: config.title,
+    s: config.subtitle ?? null,
+    a: config.avatarText ?? null,
+    u: config.avatarUrl ?? null,
+    o: config.onAvatarPress != null,
+    l: config.leading != null,
+    tr: config.trailing != null,
+  });
+}
+
 export function useHeader(config: HeaderConfig | null) {
   const ctx = useContext(RegistrationContext);
   const isFocused = useIsFocused();
   const [id] = useState(() => ++nextHeaderId);
+  const configRef = useRef(config);
 
+  // Sinkronkan config terbaru ke ref tiap render.
   useEffect(() => {
-    ctx?.register(id, config, isFocused);
+    configRef.current = config;
   });
+
+  const sig = headerSignature(config);
+
+  // Hanya register ulang saat signature berubah atau fokus berubah —
+  // bukan setiap render. Inilah yang membuat header tidak "ke-trigger"
+  // dobel saat screen load/re-render.
+  useEffect(() => {
+    ctx?.register(id, configRef.current, isFocused);
+  }, [ctx, id, isFocused, sig]);
 
   useEffect(() => {
     return () => ctx?.unregister(id);

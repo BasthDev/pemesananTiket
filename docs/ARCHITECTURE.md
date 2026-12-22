@@ -89,6 +89,7 @@ nyx-project/
 | Admin inventory (rute, jadwal, harga, kelas, kapal) | Web admin → `/api/v1/admin/*` | CRUD penuh; hapus diblokir bila sudah ada booking |
 | Promo/kupon (coupon engine) | API → `promotions` + `promo_redemptions` | Benefit `free_ticket`/`discount`, mode `points`/`claim`, `quota`, `max_per_user`, window kampanye |
 | Booking | API → `bookings` | Hold atomik, kursi di-reserve, voucher divalidasi ulang |
+| Perubahan tiket (refund/reschedule/upgrade) | API → `booking_adjustments` | Khusus tiket `paid`, deadline H-6; selisih >0 → charge Snap baru, ≤0 → apply langsung; refund via gateway async |
 | Pembayaran | API → gateway (Midtrans/QRIS test/mock) | Webhook signature-verified, idempotent settle |
 | Poin member | API → `user_points` + `point_transactions` | Ledger append-only, balance di-lock saat mutasi |
 
@@ -100,6 +101,14 @@ nyx-project/
 2. `POST /bookings/{id}/pay` — `mode:"paid"` langsung lunas (gratis/mock); `mode:"redirect"` kembalikan Snap URL; `mode:"test"` QRIS dummy.
 3. Webhook Midtrans / test settle — verifikasi signature + status gateway + gross amount → settle atomik (booking `paid`, poin `earn_booking`). Booking expired tapi dibayar → late-paid revive + voucher re-attach.
 4. Cancel/expire — kursi dikembalikan, voucher kembali `issued`/`expired`, attempt pembayaran pending ditutup.
+
+### Adjustment (Ubah Tiket)
+
+1. `POST /bookings/{id}/quote` — simulasi dampak (refund amount / selisih harga) tanpa mengubah state.
+2. `POST /bookings/{id}/{refund|reschedule|upgrade}` — booking + semua sailing terkait di-lock `FOR UPDATE` (sorted → anti deadlock), `HasOpen` menolak perubahan ganda.
+3. `diff ≤ 0` → `applyChangePlan` dalam satu tx: expire hold stale → restore kursi lama → reserve kursi baru → update booking → adjustment `completed`. Refund dieksekusi async via gateway; gagal → `refund_required` (antrian manual admin).
+4. `diff > 0` → adjustment `awaiting_payment` + charge Snap baru (`payment_transactions.adjustment_id`); settle oleh webhook Midtrans yang sama → `SettleAdjustmentCharge` → apply plan + poin dari selisih.
+5. Charge `expire`/`deny`/`cancel` → adjustment auto-`failed`, booking bebas diajukan ulang; pembayaran telat → auto-refund.
 
 ### Coupon Engine
 

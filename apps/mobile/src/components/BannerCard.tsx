@@ -81,8 +81,8 @@ export default function BannerCard({
         </Text>
       </View>
       <Pressable onPress={onPress} style={styles.infoBtn} hitSlop={8}>
-        <Ionicons name="information-circle-outline" size={14} color={Colors.surfaceWhite} />
-        <Text style={styles.infoText}>Info</Text>
+        <Text style={styles.infoText}>Detail info</Text>
+        <Ionicons name="arrow-forward" size={14} color={Colors.surfaceWhite} />
       </Pressable>
     </ImageBackground>
   );

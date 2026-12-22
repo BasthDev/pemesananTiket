@@ -27,3 +27,4 @@ export { default as ETicketModal } from '../ETicketModal';
 export { default as SchedulePickerModal } from '../SchedulePickerModal';
 export { default as PopupHost, showPopup, type PopupType } from '../Popup';
 export { SketchSpinner, LoadingView } from '../LoadingIndicator';
+export { SplashOceanScene } from '../LoadingIndicator';
