@@ -1,13 +1,15 @@
 import React from 'react';
 import GradientHeader from './GradientHeader';
-import { useHeaderConfig } from '../lib/header';
+import { useHeaderEntry } from '../lib/header';
 
 export default function PersistentHeader() {
-  const config = useHeaderConfig();
-  if (!config) return null;
+  const entry = useHeaderEntry();
+  if (!entry?.config) return null;
+  const config = entry.config;
 
   return (
     <GradientHeader
+      animationKey={entry.id}
       title={config.title}
       subtitle={config.subtitle}
       avatarText={config.avatarText}

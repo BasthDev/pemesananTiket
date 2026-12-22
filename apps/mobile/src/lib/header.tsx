@@ -73,11 +73,20 @@ export function HeaderProvider({ children }: { children: ReactNode }) {
 }
 
 export function useHeaderConfig(): HeaderConfig | null {
+  return useHeaderEntry()?.config ?? null;
+}
+
+// useHeaderEntry mengembalikan entry lengkap (id + config) dari screen
+// yang sedang fokus. `id` stabil selama screen mounted — dipakai sebagai
+// kunci animasi header agar konten yang berubah (mis. data async) tidak
+// memicu animasi ulang, hanya pergantian screen.
+export function useHeaderEntry(): HeaderEntry | null {
   const entries = useContext(EntriesContext);
   for (let i = entries.length - 1; i >= 0; i--) {
-    if (entries[i].focused) return entries[i].config;
+    if (entries[i].focused) return entries[i];
   }
-  return entries[entries.length - 1]?.config ?? null;
+  const last = entries[entries.length - 1];
+  return last ?? null;
 }
 
 // Signature stabil untuk field primitif config — ReactNode (leading/

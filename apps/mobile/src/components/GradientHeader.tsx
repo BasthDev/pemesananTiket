@@ -15,6 +15,10 @@ interface Props {
   onAvatarPress?: () => void;
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
+  // Kunci animasi enter — default mengikuti title/subtitle. PersistentHeader
+  // mengirim entry.id screen agar animasi hanya replay saat ganti screen,
+  // bukan saat konten header berubah (mis. data async selesai load).
+  animationKey?: React.Key;
 }
 
 export default function GradientHeader({
@@ -25,6 +29,7 @@ export default function GradientHeader({
   onAvatarPress,
   leading,
   trailing,
+  animationKey,
 }: Props) {
   const insets = useSafeAreaInsets();
   const initials = (avatarText || 'N').trim().slice(0, 2).toUpperCase();
@@ -44,7 +49,7 @@ export default function GradientHeader({
           tintColor={Colors.onDarkImageTint}
         />
         <View style={[styles.content, { paddingTop: Math.max(insets.top, 16) + 12 }]}>
-          <FadeSlideIn beginY={-8} duration={360} key={`${title}|${subtitle ?? ''}`}>
+          <FadeSlideIn beginY={-8} duration={360} key={animationKey ?? `${title}|${subtitle ?? ''}`}>
             <View style={styles.row}>
               {leading ? (
                 <View style={styles.leadingWrap}>{leading}</View>
