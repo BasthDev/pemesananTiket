@@ -10,6 +10,15 @@ export interface Promo {
   detail: string;
   image?: ImageSourcePropType | string;
   point_costs: Record<string, number>;
+  /** Maks penumpang yang dicakup satu voucher (0/undefined = ikut default server). */
+  max_passengers?: number;
+  /** Tipe perjalanan yang diizinkan: 'oneway' | 'roundtrip'. */
+  trip_types?: string[];
+  /** Periode kampanye promo (ISO) — di luar window promo tidak tampil/ditukar. */
+  valid_from?: string | null;
+  valid_until?: string | null;
+  /** Umur voucher dalam hari sejak ditukar (undefined = default server 30 hari). */
+  redeem_validity_days?: number | null;
 }
 
 export interface PromoRedemption {
@@ -32,6 +41,11 @@ interface ApiPromo {
   detail: string;
   image_url: string | null;
   point_costs: Record<string, number>;
+  max_passengers: number;
+  trip_types: string[];
+  valid_from: string | null;
+  valid_until: string | null;
+  redeem_validity_days: number | null;
   active: boolean;
 }
 
@@ -53,6 +67,11 @@ async function fetchPromos(): Promise<Promo[]> {
     detail: p.detail,
     image: p.image_url ?? undefined,
     point_costs: p.point_costs ?? {},
+    max_passengers: p.max_passengers,
+    trip_types: p.trip_types ?? [],
+    valid_from: p.valid_from,
+    valid_until: p.valid_until,
+    redeem_validity_days: p.redeem_validity_days,
   }));
   const urls = promos
     .map((p) => (typeof p.image === 'string' ? p.image : null))

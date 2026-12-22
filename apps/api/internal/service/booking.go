@@ -276,6 +276,31 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 		if red.Class != in.Class {
 			return nil, ErrRedemptionInvalid
 		}
+		// Promo rules ditegakkan ulang saat voucher dipakai: promo yang
+		// di-cut/nonaktif/di luar masa kampanye menggugurkan voucher,
+		// begitu juga pelanggaran max penumpang atau tipe perjalanan.
+		promo, err := s.promos.GetByID(ctx, red.PromoID)
+		if err != nil {
+			return nil, err
+		}
+		if promo == nil {
+			return nil, ErrRedemptionInvalid
+		}
+		if promo.MaxPassengers > 0 && qty > promo.MaxPassengers {
+			return nil, ErrRedemptionInvalid
+		}
+		if len(promo.TripTypes) > 0 {
+			allowed := false
+			for _, t := range promo.TripTypes {
+				if t == in.TripType {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				return nil, ErrRedemptionInvalid
+			}
+		}
 		pointsUsed = red.PointsCost
 		totalPrice = 0
 		redemptionID = &red.ID

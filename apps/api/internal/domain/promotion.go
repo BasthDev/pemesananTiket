@@ -6,16 +6,21 @@ import (
 )
 
 type Promotion struct {
-	ID         string         `json:"id"`
-	Tag        string         `json:"tag"`
-	Title      string         `json:"title"`
-	Sub        string         `json:"sub"`
-	Detail     string         `json:"detail"`
-	ImageURL   *string        `json:"image_url"`
-	PointCosts map[string]int `json:"point_costs"`
-	Active     bool           `json:"active"`
-	SortOrder  int            `json:"sort_order"`
-	CreatedAt  time.Time      `json:"created_at"`
+	ID                 string         `json:"id"`
+	Tag                string         `json:"tag"`
+	Title              string         `json:"title"`
+	Sub                string         `json:"sub"`
+	Detail             string         `json:"detail"`
+	ImageURL           *string        `json:"image_url"`
+	PointCosts         map[string]int `json:"point_costs"`
+	MaxPassengers      int            `json:"max_passengers"`
+	TripTypes          []string       `json:"trip_types"`
+	ValidFrom          *time.Time     `json:"valid_from"`
+	ValidUntil         *time.Time     `json:"valid_until"`
+	RedeemValidityDays *int           `json:"redeem_validity_days"`
+	Active             bool           `json:"active"`
+	SortOrder          int            `json:"sort_order"`
+	CreatedAt          time.Time      `json:"created_at"`
 }
 
 type PromoRedemption struct {

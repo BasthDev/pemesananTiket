@@ -255,6 +255,7 @@ export default function PesanScreen() {
   const [cabinClass, setCabinClass] = useState(CLASSES[0]);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [promoTitles, setPromoTitles] = useState<Record<string, string>>({});
+  const [promoRules, setPromoRules] = useState<Record<string, Promo>>({});
   const [redemptions, setRedemptions] = useState<PromoRedemption[]>([]);
   const [redemptionsReady, setRedemptionsReady] = useState(false);
   const [redemptionId, setRedemptionId] = useState<string | null>(null);
@@ -301,6 +302,7 @@ export default function PesanScreen() {
       .then((list: Promo[]) => {
         if (cancelled) return;
         setPromoTitles(Object.fromEntries(list.map((p) => [p.id, p.title])));
+        setPromoRules(Object.fromEntries(list.map((p) => [p.id, p])));
       })
       .catch(() => {});
     return () => {
@@ -476,6 +478,34 @@ export default function PesanScreen() {
       passport:
         p.nationality === 'Indonesia' ? '' : p.passport.trim(),
     }));
+
+    // Validasi cepat aturan promo di client — server tetap mengecek ulang
+    // saat hold (promo bisa di-cut setelah halaman ini dibuka).
+    if (redemptionId) {
+      const red = redemptions.find((r) => r.id === redemptionId);
+      const promo = red ? promoRules[red.promo_id] : undefined;
+      const maxPax = promo?.max_passengers ?? 0;
+      const allowedTrips = promo?.trip_types ?? [];
+      if (maxPax > 0 && passengers.length > maxPax) {
+        showPopup({
+          type: 'error',
+          title: 'Kupon Tidak Mencukupi',
+          message: `Kupon ini maksimal untuk ${maxPax} penumpang. Kurangi jumlah penumpang atau lepas kupon.`,
+        });
+        return;
+      }
+      if (
+        allowedTrips.length > 0 &&
+        !allowedTrips.includes(isRoundtrip ? 'roundtrip' : 'oneway')
+      ) {
+        showPopup({
+          type: 'error',
+          title: 'Kupon Tidak Berlaku',
+          message: 'Kupon ini tidak berlaku untuk tipe perjalanan yang dipilih. Lepas kupon untuk melanjutkan.',
+        });
+        return;
+      }
+    }
 
     setBooking(true);
     try {

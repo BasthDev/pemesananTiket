@@ -61,8 +61,13 @@ func (s *PromotionService) RedeemPromo(ctx context.Context, userID, promoID, cla
 		return nil, ErrInsufficientPoints
 	}
 
+	// Voucher lifetime: per-promo redeem_validity_days, fallback 30 hari.
+	voucherTTL := redeemDuration
+	if promo.RedeemValidityDays != nil && *promo.RedeemValidityDays > 0 {
+		voucherTTL = time.Duration(*promo.RedeemValidityDays) * 24 * time.Hour
+	}
 	red, err := s.repo.CreateRedemption(ctx, tx, userID, promoID, class, cost,
-		time.Now().Add(redeemDuration))
+		time.Now().Add(voucherTTL))
 	if err != nil {
 		return nil, err
 	}

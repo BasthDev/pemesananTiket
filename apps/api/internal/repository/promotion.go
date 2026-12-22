@@ -18,13 +18,16 @@ func NewPromotionRepository(db *pgxpool.Pool) *PromotionRepository {
 	return &PromotionRepository{db: db}
 }
 
-const promoCols = `id, tag, title, sub, detail, image_url, point_costs, active, sort_order, created_at`
+const promoCols = `id, tag, title, sub, detail, image_url, point_costs,
+	max_passengers, trip_types, valid_from, valid_until, redeem_validity_days,
+	active, sort_order, created_at`
 
 func scanPromotion(row pgx.Row) (*domain.Promotion, error) {
 	var p domain.Promotion
 	var costsRaw []byte
 	err := row.Scan(&p.ID, &p.Tag, &p.Title, &p.Sub, &p.Detail, &p.ImageURL,
-		&costsRaw, &p.Active, &p.SortOrder, &p.CreatedAt)
+		&costsRaw, &p.MaxPassengers, &p.TripTypes, &p.ValidFrom, &p.ValidUntil,
+		&p.RedeemValidityDays, &p.Active, &p.SortOrder, &p.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -34,11 +37,17 @@ func scanPromotion(row pgx.Row) (*domain.Promotion, error) {
 	return &p, nil
 }
 
+// campaignWindowOnly keeps promos inside their valid_from/valid_until
+// window — a promo that is cut or not yet started is invisible everywhere.
+const campaignWindowOnly = `
+		AND (valid_from IS NULL OR valid_from <= NOW())
+		AND (valid_until IS NULL OR valid_until > NOW())`
+
 func (r *PromotionRepository) ListActive(ctx context.Context) ([]domain.Promotion, error) {
 	rows, err := r.db.Query(ctx, `
 		SELECT `+promoCols+`
 		FROM public.promotions
-		WHERE active
+		WHERE active`+campaignWindowOnly+`
 		ORDER BY sort_order, id
 	`)
 	if err != nil {
@@ -51,7 +60,8 @@ func (r *PromotionRepository) ListActive(ctx context.Context) ([]domain.Promotio
 		var p domain.Promotion
 		var costsRaw []byte
 		if err := rows.Scan(&p.ID, &p.Tag, &p.Title, &p.Sub, &p.Detail, &p.ImageURL,
-			&costsRaw, &p.Active, &p.SortOrder, &p.CreatedAt); err != nil {
+			&costsRaw, &p.MaxPassengers, &p.TripTypes, &p.ValidFrom, &p.ValidUntil,
+			&p.RedeemValidityDays, &p.Active, &p.SortOrder, &p.CreatedAt); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(costsRaw, &p.PointCosts); err != nil {
@@ -64,7 +74,8 @@ func (r *PromotionRepository) ListActive(ctx context.Context) ([]domain.Promotio
 
 func (r *PromotionRepository) GetByID(ctx context.Context, id string) (*domain.Promotion, error) {
 	p, err := scanPromotion(r.db.QueryRow(ctx, `
-		SELECT `+promoCols+` FROM public.promotions WHERE id = $1 AND active
+		SELECT `+promoCols+` FROM public.promotions
+		WHERE id = $1 AND active`+campaignWindowOnly+`
 	`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil

@@ -71,6 +71,29 @@ export default function PromoDetailScreen() {
     ? REDEEM_CLASSES.filter((c) => (promo.point_costs?.[c] ?? 0) > 0)
     : [];
   const redeemCost = promo && redeemClass ? promo.point_costs[redeemClass] : 0;
+  const voucherDays = promo?.redeem_validity_days ?? 30;
+
+  const formatPeriod = (iso: string) =>
+    new Date(iso).toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  const campaignLabel = !promo
+    ? ''
+    : promo.valid_from || promo.valid_until
+      ? `${promo.valid_from ? formatPeriod(promo.valid_from) : '…'} – ${
+          promo.valid_until ? formatPeriod(promo.valid_until) : '…'
+        }`
+      : 'Sepanjang waktu';
+  const tripLabel = !promo?.trip_types?.length
+    ? 'Semua tipe'
+    : promo.trip_types.length === 2
+      ? 'Pergi & pulang-pergi'
+      : promo.trip_types[0] === 'roundtrip'
+        ? 'Pulang-pergi'
+        : 'Pergi';
+  const classLabel = redeemCosts.length > 0 ? redeemCosts.join(', ') : '—';
 
   const handleRedeem = async () => {
     if (!promo || !redeemClass || redeemCost <= 0 || redeeming) return;
@@ -82,7 +105,7 @@ export default function PromoDetailScreen() {
       showPopup({
         type: 'success',
         title: 'Kupon Diterbitkan',
-        message: `Tiket ${redeemClass} gratis berlaku 24 jam. Gunakan saat memesan tiket di tab Pesan.`,
+        message: `Tiket ${redeemClass} gratis berlaku ${voucherDays} hari. Gunakan saat memesan tiket di tab Pesan.`,
       });
     } catch (e) {
       showPopup({
@@ -138,7 +161,8 @@ export default function PromoDetailScreen() {
                 <Text style={styles.sectionTitle}>Tukar dengan Poin</Text>
                 <View style={styles.card}>
                   <Text style={styles.redeemHint}>
-                    Tukar poin untuk 1 tiket gratis. Berlaku 24 jam sejak ditukar.
+                    Tukar poin untuk 1 tiket gratis. Voucher berlaku {voucherDays} hari
+                    sejak ditukar.
                     {pointsBalance !== null
                       ? ` Saldo Anda: ${pointsBalance.toLocaleString('id-ID')} poin.`
                       : ''}
@@ -203,6 +227,36 @@ export default function PromoDetailScreen() {
                 </View>
               </FadeSlideIn>
             ) : null}
+
+            <FadeSlideIn beginY={14} delay={100}>
+              <Text style={styles.sectionTitle}>Detail Penawaran</Text>
+              <View style={styles.card}>
+                <View style={styles.ruleRow}>
+                  <Text style={styles.ruleLabel}>Kelas</Text>
+                  <Text style={styles.ruleValue}>{classLabel}</Text>
+                </View>
+                <View style={styles.ruleRow}>
+                  <Text style={styles.ruleLabel}>Maks penumpang</Text>
+                  <Text style={styles.ruleValue}>
+                    {promo.max_passengers && promo.max_passengers > 0
+                      ? `${promo.max_passengers} penumpang`
+                      : '1 penumpang'}
+                  </Text>
+                </View>
+                <View style={styles.ruleRow}>
+                  <Text style={styles.ruleLabel}>Perjalanan</Text>
+                  <Text style={styles.ruleValue}>{tripLabel}</Text>
+                </View>
+                <View style={styles.ruleRow}>
+                  <Text style={styles.ruleLabel}>Masa berlaku</Text>
+                  <Text style={styles.ruleValue}>{campaignLabel}</Text>
+                </View>
+                <View style={[styles.ruleRow, styles.ruleRowLast]}>
+                  <Text style={styles.ruleLabel}>Voucher berlaku</Text>
+                  <Text style={styles.ruleValue}>{voucherDays} hari</Text>
+                </View>
+              </View>
+            </FadeSlideIn>
 
             <FadeSlideIn beginY={14} delay={120}>
               <Text style={styles.sectionTitle}>Ketentuan</Text>
@@ -340,6 +394,30 @@ const styles = StyleSheet.create({
     fontSize: FontSize.lg,
     lineHeight: 22,
     color: Colors.textPrimary,
+  },
+  ruleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.borderLight,
+  },
+  ruleRowLast: {
+    borderBottomWidth: 0,
+    paddingBottom: 0,
+  },
+  ruleLabel: {
+    fontSize: FontSize.md,
+    color: Colors.textSecondary,
+  },
+  ruleValue: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+    textAlign: 'right',
+    flexShrink: 1,
   },
   empty: {
     alignItems: 'center',
