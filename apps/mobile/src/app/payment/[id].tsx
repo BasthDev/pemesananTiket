@@ -18,8 +18,10 @@ import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
 import { formatIDR } from '../../lib/trips';
 import {
+  BOOKING_STATUS_META,
   FadeSlideIn,
   HeaderBackButton,
+  bookingDisplayStatus,
   isHoldExpired,
   MorphingLoadingButton,
   SketchSpinner,
@@ -152,6 +154,11 @@ export default function PaymentScreen() {
     ? allSchedules.find((s) => s.id === booking.return_sailing_id) ?? null
     : null;
   const expired = booking ? isHoldExpired(booking, now) : false;
+  // Warna badge disamakan dengan BOOKING_STATUS_META di halaman detail
+  // tiket — held = kuning, expired = abu (sama seperti bookingDisplayStatus).
+  const statusMeta = booking
+    ? BOOKING_STATUS_META[bookingDisplayStatus(booking, now)]
+    : BOOKING_STATUS_META.held;
   const canPay =
     !!booking && booking.status === 'held' && !expired && payState === 'idle';
 
@@ -305,11 +312,11 @@ export default function PaymentScreen() {
               <Text style={styles.summaryRoute}>
                 {route ? `${route.from} → ${route.to}` : booking.route_id}
               </Text>
-              <View style={[styles.badge, expired && styles.badgeWarn]}>
-                <Text style={[styles.badgeText, expired && styles.badgeTextWarn]}>
+              <View style={[styles.badge, { backgroundColor: statusMeta.bg }]}>
+                <Text style={[styles.badgeText, { color: statusMeta.color }]}>
                   {expired
                     ? 'Waktu Habis'
-                    : `Sisa ${formatTimeLeft(booking.payment_expires_at, now)}`}
+                    : `Sisa Waktu: ${formatTimeLeft(booking.payment_expires_at, now)}`}
                 </Text>
               </View>
             </View>
@@ -541,21 +548,14 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   badge: {
-    backgroundColor: Colors.successSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
     borderRadius: Radius.pill,
   },
-  badgeWarn: {
-    backgroundColor: 'rgba(217, 119, 6, 0.12)',
-  },
   badgeText: {
-    fontSize: FontSize.xs,
+    fontSize: FontSize.sm,
     fontWeight: FontWeight.semibold,
-    color: Colors.success,
-  },
-  badgeTextWarn: {
-    color: Colors.warning,
+    fontVariant: ['tabular-nums'],
   },
   summarySub: {
     fontSize: FontSize.md,

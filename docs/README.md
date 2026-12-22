@@ -15,6 +15,7 @@ Selamat datang di dokumentasi teknis **NYX Project** (`d:\nyx-project`). Dokumen
 | [API.md](./API.md) | Spesifikasi lengkap endpoint Golang API, autentikasi Bearer JWT, request/response, dan kode error. |
 | [AUTH_AND_OTP.md](./AUTH_AND_OTP.md) | Alur login, registrasi, OTP 6 digit Supabase, cooldown resend, sinkronisasi draft profil, dan ganti password. |
 | [DATABASE_AND_STORAGE.md](./DATABASE_AND_STORAGE.md) | Skema PostgreSQL (`public.profiles`), migrasi SQL, dan konfigurasi bucket Supabase Storage (`avatars`). |
+| [PAYMENT.md](./PAYMENT.md) | Payment gateway Midtrans Snap: webhook, late-payment settle, anti double-pay, auto-refund, test mode, dan deploy. |
 | [UI_COMPONENTS.md](./UI_COMPONENTS.md) | Sistem desain NYX, daftar komponen UI yang diadopsi dari `mandorajav2`, dan penggunaan toast (`showPopup`). |
 | [SETUP.md](./SETUP.md) | Panduan environment variable, menjalankan Go API & Expo mobile, Docker, serta troubleshooting jaringan. |
 
