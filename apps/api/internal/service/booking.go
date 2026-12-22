@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	holdDuration   = 10 * time.Minute
+	holdDuration   = 30 * time.Minute
 	redeemDuration = 24 * time.Hour
 	pointsPerIDR   = 1000 // 1 poin per Rp1.000 transaksi
 )
@@ -387,7 +387,7 @@ func (s *BookingService) PayBooking(ctx context.Context, userID, bookingID strin
 }
 
 // SettleLatePaid menangani pembayaran gateway yang masuk SETELAH hold
-// 10 menit kedaluwarsa: kursi sempat dilepas, jadi di-reserve ulang secara
+// 30 menit kedaluwarsa: kursi sempat dilepas, jadi di-reserve ulang secara
 // atomik. Kalau kursi sudah diambil orang → ErrSoldOut (pemanggil wajib
 // refund manual — uang sudah masuk tapi tiket tidak bisa dipenuhi).
 func (s *BookingService) SettleLatePaid(ctx context.Context, userID, bookingID string) (*domain.Booking, error) {
@@ -531,7 +531,7 @@ func (s *BookingService) CancelBooking(ctx context.Context, userID, bookingID st
 	return b, nil
 }
 
-// SweepExpiredHolds expires all held bookings past their 10-minute deadline,
+// SweepExpiredHolds expires all held bookings past their 30-minute deadline,
 // safely restores their seats in sorted sailing order, and releases promo vouchers.
 // Safe to run concurrently from multiple workers/instances.
 func (s *BookingService) SweepExpiredHolds(ctx context.Context) (int, error) {

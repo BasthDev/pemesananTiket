@@ -463,7 +463,7 @@ export default function PesanScreen() {
       showPopup({
         type: 'info',
         title: 'Pemesanan tersimpan',
-        message: 'Lanjutkan pembayaran atau cek tab Riwayat (batas 10 menit)',
+        message: 'Lanjutkan pembayaran atau cek tab Riwayat (batas 30 menit)',
       });
       router.push({ pathname: '/payment/[id]', params: { id: held.id } });
     } catch (e) {
