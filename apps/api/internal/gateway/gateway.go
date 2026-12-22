@@ -59,6 +59,17 @@ type StatusVerifier interface {
 	VerifyNotification(ctx context.Context, n *Notification) (bool, error)
 }
 
+// SnapVerifier memverifikasi notifikasi dengan mencocokkan field ke Snap
+// Status API (untuk transaksi yang dibuat via Snap — tidak bisa di-query
+// lewat Core API /v2/{order_id}/status). paymentURL adalah redirect_url
+// Snap yang tersimpan pada transaksi.
+type SnapVerifier interface {
+	VerifySnapStatus(ctx context.Context, paymentURL string, n *Notification) (bool, error)
+	// GetSnapStatus mengekspos status transaksi Snap mentah — dipakai
+	// endpoint cek-status manual (reconciliation saat webhook gagal).
+	GetSnapStatus(ctx context.Context, paymentURL string) (*Notification, error)
+}
+
 // Refunder memproses refund ke sumber dana pembayaran.
 // Diimplementasikan provider yang support refund via API (mis. *Midtrans).
 // Channel tertentu (VA bank_transfer) mungkin tidak support — caller wajib

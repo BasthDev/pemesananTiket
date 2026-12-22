@@ -51,6 +51,22 @@ func (h *PaymentHandler) Pay(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+// CheckPayment merekonsiliasi status pembayaran booking dengan gateway
+// (Snap Status API) — dipakai app sebagai jaring pengaman bila webhook
+// belum sampai atau gagal diverifikasi. Mengembalikan Booking terbaru.
+func (h *PaymentHandler) CheckPayment(w http.ResponseWriter, r *http.Request) {
+	u, ok := currentUser(w, r)
+	if !ok {
+		return
+	}
+	b, err := h.svc.CheckBookingPayment(r.Context(), u.ID, r.PathValue("id"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
+}
+
 // TestSettle mensimulasikan settlement transaksi test gateway (dev only).
 // Route ini HANYA diregistrasi saat PAYMENT_PROVIDER=test.
 func (h *PaymentHandler) TestSettle(w http.ResponseWriter, r *http.Request) {

@@ -81,6 +81,12 @@ export const BookingService = {
   },
 
   // Simulasi settlement untuk mode 'test' (PAYMENT_PROVIDER=test, dev only).
+  // Rekonsiliasi status bayar dengan gateway (Snap Status API) —
+  // jaring pengaman bila webhook belum sampai/gagal diverifikasi.
+  // Server settle booking bila sudah dibayar, lalu return Booking terbaru.
+  checkPayment: (bookingId: string) =>
+    apiRequest<Booking>(`/bookings/${bookingId}/check-payment`, { method: 'POST' }),
+
   testSettle: (orderId: string) =>
     apiRequest<{ status: string }>('/payments/test/settle', {
       method: 'POST',

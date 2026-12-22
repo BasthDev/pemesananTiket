@@ -396,8 +396,14 @@ export default function BookingDetailScreen() {
         operatorLabel={
           sailing ? `${sailing.carrier} • ${sailing.duration}` : undefined
         }
+        returnRouteName={
+          route ? `${route.to} → ${route.from}` : undefined
+        }
         returnScheduleLabel={
           retSailing ? `${retSailing.depart} – ${retSailing.arrive}` : undefined
+        }
+        returnOperatorLabel={
+          retSailing ? `${retSailing.carrier} • ${retSailing.duration}` : undefined
         }
         onClose={() => setShowETicket(false)}
       />

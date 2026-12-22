@@ -108,7 +108,7 @@ export default function PaymentScreen() {
     if (!id) return;
     try {
       const [b, routeList] = await Promise.all([
-        BookingService.get(id),
+        BookingService.checkPayment(id),
         TripService.getRoutes().catch(() => [] as FerryRoute[]),
       ]);
       setBooking(b);
@@ -127,7 +127,9 @@ export default function PaymentScreen() {
   const refreshStatus = useCallback(async () => {
     if (!id) return;
     try {
-      const b = await BookingService.get(id);
+      // check-payment merekonsiliasi dengan gateway (Snap Status API)
+      // lalu return booking terbaru — settle walau webhook gagal.
+      const b = await BookingService.checkPayment(id);
       if (b.status === 'paid') {
         void finishPaid(b);
         return;
@@ -169,7 +171,7 @@ export default function PaymentScreen() {
     while (Date.now() < deadline) {
       await waitMs(2000);
       try {
-        const b = await BookingService.get(bookingId);
+        const b = await BookingService.checkPayment(bookingId);
         if (b.status === 'paid') return b;
         if (b.status !== 'held') return null;
       } catch {

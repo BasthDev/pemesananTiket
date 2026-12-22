@@ -14,7 +14,9 @@ interface Props {
   routeName?: string;
   scheduleLabel?: string;
   operatorLabel?: string;
+  returnRouteName?: string;
   returnScheduleLabel?: string;
+  returnOperatorLabel?: string;
   onClose: () => void;
 }
 
@@ -29,18 +31,135 @@ function formatDate(iso: string): string {
   });
 }
 
+interface LegTicketProps {
+  legLabel: string;
+  qrValue: string;
+  code: string;
+  routeName?: string;
+  fallbackRouteId: string;
+  dateISO: string;
+  scheduleLabel?: string;
+  operatorLabel?: string;
+  booking: Booking;
+  showTotal: boolean;
+}
+
+function LegTicket({
+  legLabel,
+  qrValue,
+  code,
+  routeName,
+  fallbackRouteId,
+  dateISO,
+  scheduleLabel,
+  operatorLabel,
+  booking,
+  showTotal,
+}: LegTicketProps) {
+  return (
+    <View style={styles.ticket}>
+      <View style={styles.legBadge}>
+        <Ionicons name="boat" size={12} color={Colors.surfaceWhite} />
+        <Text style={styles.legBadgeText}>{legLabel}</Text>
+      </View>
+
+      <View style={styles.qrWrap}>
+        <QRCode
+          value={qrValue}
+          size={200}
+          color={Colors.darkNavy}
+          backgroundColor={Colors.surfaceWhite}
+        />
+      </View>
+
+      <Text style={styles.scanHint}>
+        Tunjukkan QR code ini saat check-in di pelabuhan
+      </Text>
+
+      <View style={styles.dividerRow}>
+        <View style={styles.notch} />
+        <View style={styles.dashRow}>
+          {DASHES.map((_, i) => (
+            <View key={i} style={styles.dash} />
+          ))}
+        </View>
+        <View style={[styles.notch, styles.notchRight]} />
+      </View>
+
+      <View style={styles.codeRow}>
+        <Text style={styles.codeLabel}>Kode Booking</Text>
+        <Text style={styles.codeValue}>{code}</Text>
+      </View>
+
+      <View style={styles.infoBlock}>
+        <View style={styles.infoRow}>
+          <Text style={styles.infoLabel}>Rute</Text>
+          <Text style={styles.infoValue}>{routeName ?? fallbackRouteId}</Text>
+        </View>
+        <View style={styles.infoRow}>
+          <Text style={styles.infoLabel}>Tanggal</Text>
+          <Text style={styles.infoValue}>{formatDate(dateISO)}</Text>
+        </View>
+        {scheduleLabel ? (
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Jadwal</Text>
+            <Text style={styles.infoValue}>{scheduleLabel}</Text>
+          </View>
+        ) : null}
+        {operatorLabel ? (
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Operator</Text>
+            <Text style={styles.infoValue}>{operatorLabel}</Text>
+          </View>
+        ) : null}
+        <View style={styles.infoRow}>
+          <Text style={styles.infoLabel}>Kelas</Text>
+          <Text style={styles.infoValue}>{booking.class}</Text>
+        </View>
+        <View style={styles.infoRow}>
+          <Text style={styles.infoLabel}>Penumpang</Text>
+          <Text style={styles.infoValue}>{booking.qty} orang</Text>
+        </View>
+        {showTotal ? (
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Total</Text>
+            <Text style={styles.infoValue}>
+              {booking.total_price === 0
+                ? 'Gratis (poin)'
+                : formatIDR(booking.total_price)}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+
+      <View style={styles.paxBlock}>
+        <Text style={styles.paxTitle}>Penumpang</Text>
+        {booking.passengers.map((p, i) => (
+          <Text key={i} style={styles.paxName}>
+            {i + 1}. {p.title} {p.name}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 export default function ETicketModal({
   visible,
   booking,
   routeName,
   scheduleLabel,
   operatorLabel,
+  returnRouteName,
   returnScheduleLabel,
+  returnOperatorLabel,
   onClose,
 }: Props) {
   if (!booking) return null;
 
   const code = booking.id.slice(0, 8).toUpperCase();
+  const isRoundtrip =
+    booking.trip_type === 'roundtrip' && !!booking.return_departure_date;
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
@@ -59,94 +178,58 @@ export default function ETicketModal({
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
         >
-          <FadeSlideIn beginY={16}>
-            <View style={styles.ticket}>
-              <View style={styles.qrWrap}>
-                <QRCode
-                  value={booking.id}
-                  size={200}
-                  color={Colors.darkNavy}
-                  backgroundColor={Colors.surfaceWhite}
+          {isRoundtrip ? (
+            <>
+              {/* Tiket Pergi — discan di pelabuhan keberangkatan */}
+              <FadeSlideIn beginY={16}>
+                <LegTicket
+                  legLabel="Tiket Pergi"
+                  qrValue={`${booking.id}:outbound`}
+                  code={`${code}-OUT`}
+                  routeName={routeName}
+                  fallbackRouteId={booking.route_id}
+                  dateISO={booking.departure_date}
+                  scheduleLabel={scheduleLabel}
+                  operatorLabel={operatorLabel}
+                  booking={booking}
+                  showTotal
                 />
-              </View>
+              </FadeSlideIn>
 
-              <Text style={styles.scanHint}>
-                Tunjukkan QR code ini saat check-in di pelabuhan
-              </Text>
-
-              <View style={styles.dividerRow}>
-                <View style={styles.notch} />
-                <View style={styles.dashRow}>
-                  {DASHES.map((_, i) => (
-                    <View key={i} style={styles.dash} />
-                  ))}
+              {/* Tiket Pulang — discan di pelabuhan keberangkatan pulang */}
+              <FadeSlideIn beginY={16} delay={120}>
+                <View style={styles.returnWrap}>
+                  <LegTicket
+                    legLabel="Tiket Pulang"
+                    qrValue={`${booking.id}:return`}
+                    code={`${code}-RET`}
+                    routeName={returnRouteName}
+                    fallbackRouteId={booking.route_id}
+                    dateISO={booking.return_departure_date ?? booking.departure_date}
+                    scheduleLabel={returnScheduleLabel}
+                    operatorLabel={returnOperatorLabel}
+                    booking={booking}
+                    showTotal={false}
+                  />
                 </View>
-                <View style={[styles.notch, styles.notchRight]} />
-              </View>
-
-              <View style={styles.codeRow}>
-                <Text style={styles.codeLabel}>Kode Booking</Text>
-                <Text style={styles.codeValue}>{code}</Text>
-              </View>
-
-              <View style={styles.infoBlock}>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Rute</Text>
-                  <Text style={styles.infoValue}>{routeName ?? booking.route_id}</Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Tanggal</Text>
-                  <Text style={styles.infoValue}>{formatDate(booking.departure_date)}</Text>
-                </View>
-                {scheduleLabel ? (
-                  <View style={styles.infoRow}>
-                    <Text style={styles.infoLabel}>Jadwal</Text>
-                    <Text style={styles.infoValue}>{scheduleLabel}</Text>
-                  </View>
-                ) : null}
-                {operatorLabel ? (
-                  <View style={styles.infoRow}>
-                    <Text style={styles.infoLabel}>Operator</Text>
-                    <Text style={styles.infoValue}>{operatorLabel}</Text>
-                  </View>
-                ) : null}
-                {booking.return_departure_date ? (
-                  <View style={styles.infoRow}>
-                    <Text style={styles.infoLabel}>Pulang</Text>
-                    <Text style={styles.infoValue}>
-                      {formatDate(booking.return_departure_date)}
-                      {returnScheduleLabel ? ` • ${returnScheduleLabel}` : ''}
-                    </Text>
-                  </View>
-                ) : null}
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Kelas</Text>
-                  <Text style={styles.infoValue}>{booking.class}</Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Penumpang</Text>
-                  <Text style={styles.infoValue}>{booking.qty} orang</Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Total</Text>
-                  <Text style={styles.infoValue}>
-                    {booking.total_price === 0
-                      ? 'Gratis (poin)'
-                      : formatIDR(booking.total_price)}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.paxBlock}>
-                <Text style={styles.paxTitle}>Penumpang</Text>
-                {booking.passengers.map((p, i) => (
-                  <Text key={i} style={styles.paxName}>
-                    {i + 1}. {p.title} {p.name}
-                  </Text>
-                ))}
-              </View>
-            </View>
-          </FadeSlideIn>
+              </FadeSlideIn>
+            </>
+          ) : (
+            <FadeSlideIn beginY={16}>
+              <LegTicket
+                legLabel="E-Tiket"
+                qrValue={booking.id}
+                code={code}
+                routeName={routeName}
+                fallbackRouteId={booking.route_id}
+                dateISO={booking.departure_date}
+                scheduleLabel={scheduleLabel}
+                operatorLabel={operatorLabel}
+                booking={booking}
+                showTotal
+              />
+            </FadeSlideIn>
+          )}
         </ScrollView>
 
         <View style={styles.bottomBar}>
@@ -199,11 +282,31 @@ const styles = StyleSheet.create({
     padding: Spacing.lg,
     paddingTop: Spacing.sm,
     paddingBottom: Spacing.xl,
+    gap: Spacing.lg,
+  },
+  returnWrap: {
+    marginTop: Spacing.sm,
   },
   ticket: {
     backgroundColor: Colors.surfaceWhite,
     borderRadius: Radius.xl,
     padding: Spacing.lg,
+  },
+  legBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    backgroundColor: Colors.primary,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+    marginBottom: Spacing.sm,
+  },
+  legBadgeText: {
+    color: Colors.surfaceWhite,
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
   },
   qrWrap: {
     alignItems: 'center',

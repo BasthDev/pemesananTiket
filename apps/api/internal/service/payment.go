@@ -36,9 +36,10 @@ type PaymentService struct {
 	bookingSvc *BookingService
 	adjustSvc  *AdjustmentService // settle charge selisih adjustment
 	gw         gateway.Gateway              // nil = mode mock/legacy (langsung paid)
-	verifier   gateway.NotificationVerifier // nil = webhook nonaktif
-	statusAPI  gateway.StatusVerifier       // verifikasi via Get Status API
-	refunder   gateway.Refunder             // nil = refund manual only
+	verifier     gateway.NotificationVerifier // nil = webhook nonaktif
+	statusAPI    gateway.StatusVerifier       // verifikasi via Get Status API (Core)
+	snapVerifier gateway.SnapVerifier          // verifikasi via Snap Status API
+	refunder     gateway.Refunder             // nil = refund manual only
 }
 
 func NewPaymentService(
@@ -51,6 +52,7 @@ func NewPaymentService(
 ) *PaymentService {
 	var verifier gateway.NotificationVerifier
 	var statusAPI gateway.StatusVerifier
+	var snapVerifier gateway.SnapVerifier
 	var refunder gateway.Refunder
 	if gw != nil {
 		if v, ok := gw.(gateway.NotificationVerifier); ok {
@@ -59,6 +61,9 @@ func NewPaymentService(
 		if v, ok := gw.(gateway.StatusVerifier); ok {
 			statusAPI = v
 		}
+		if v, ok := gw.(gateway.SnapVerifier); ok {
+			snapVerifier = v
+		}
 		if v, ok := gw.(gateway.Refunder); ok {
 			refunder = v
 		}
@@ -66,7 +71,7 @@ func NewPaymentService(
 	return &PaymentService{
 		db: db, bookings: bookings, payments: payments,
 		bookingSvc: bookingSvc, adjustSvc: adjustSvc, gw: gw, verifier: verifier, statusAPI: statusAPI,
-		refunder: refunder,
+		snapVerifier: snapVerifier, refunder: refunder,
 	}
 }
 
@@ -228,24 +233,6 @@ func (s *PaymentService) HandleNotification(ctx context.Context, n *gateway.Noti
 	if s.verifier == nil && s.statusAPI == nil {
 		return errors.New("webhook tidak didukung provider aktif")
 	}
-	verified := false
-	if s.verifier != nil && s.verifier.VerifySignature(n) {
-		verified = true
-	}
-	if !verified && s.statusAPI != nil {
-		// Fallback: verifikasi via Get Status API provider (metode resmi
-		// alternatif Midtrans) — berguna bila signature secret sandbox
-		// tidak sama dengan server key.
-		ok, err := s.statusAPI.VerifyNotification(ctx, n)
-		if err != nil {
-			return fmt.Errorf("verifikasi notifikasi: %w", err)
-		}
-		verified = ok
-	}
-	if !verified {
-		return errors.New("signature webhook tidak valid")
-	}
-
 	txRow, err := s.payments.GetByOrderID(ctx, n.OrderID)
 	if err != nil {
 		return err
@@ -253,6 +240,36 @@ func (s *PaymentService) HandleNotification(ctx context.Context, n *gateway.Noti
 	if txRow == nil {
 		return ErrNotFound
 	}
+
+	verified := false
+	if s.verifier != nil && s.verifier.VerifySignature(n) {
+		verified = true
+	}
+	if !verified && s.statusAPI != nil {
+		// Fallback 1: Get Status API Core — metode resmi alternatif
+		// Midtrans. CATATAN: selalu 404 untuk transaksi Snap, jadi
+		// error di sini bukan akhir — lanjut ke cek Snap di bawah.
+		ok, err := s.statusAPI.VerifyNotification(ctx, n)
+		if err != nil {
+			log.Printf("payment notify %s: core status check error: %v", n.OrderID, err)
+		} else {
+			verified = ok
+		}
+	}
+	if !verified && s.snapVerifier != nil && txRow.PaymentURL != nil {
+		// Fallback 2: Snap Status API — SATU-SATUNYA cara verifikasi
+		// transaksi yang dibuat via Snap (Core API selalu 404 untuknya).
+		ok, err := s.snapVerifier.VerifySnapStatus(ctx, *txRow.PaymentURL, n)
+		if err != nil {
+			log.Printf("payment notify %s: snap status check error: %v", n.OrderID, err)
+		} else {
+			verified = ok
+		}
+	}
+	if !verified {
+		return errors.New("signature webhook tidak valid")
+	}
+
 	if txRow.Status == "paid" {
 		return nil // sudah diproses — abaikan duplikat
 	}
@@ -360,4 +377,49 @@ func (s *PaymentService) tryRefund(ctx context.Context, txRow *domain.PaymentTra
 	}
 	log.Printf("payment %s booking %s: auto-refund SUKSES (%s)", txRow.OrderID, txRow.BookingID, reason)
 	_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refunded", nil)
+}
+
+// CheckBookingPayment melakukan rekonsiliasi manual: mengecek status Snap
+// transaksi pending terbaru milik booking dan men-settle-nya bila sudah
+// dibayar di gateway. Jaring pengaman bila webhook belum sampai/gagal
+// diverifikasi — dipanggil app saat user kembali dari halaman pembayaran.
+// Selalu mengembalikan state booking terbaru; tidak error untuk kasus
+// "belum dibayar" (itu kondisi normal).
+func (s *PaymentService) CheckBookingPayment(ctx context.Context, userID, bookingID string) (*domain.Booking, error) {
+	b, err := s.bookings.GetByID(ctx, bookingID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if b == nil {
+		return nil, ErrNotFound
+	}
+	// Hanya booking held yang masih bisa disettle.
+	if b.Status != domain.BookingHeld {
+		return b, nil
+	}
+	if s.snapVerifier == nil {
+		return b, nil
+	}
+	txRow, err := s.payments.GetLatestPendingByBooking(ctx, bookingID)
+	if err != nil || txRow == nil || txRow.PaymentURL == nil {
+		return b, err
+	}
+	st, err := s.snapVerifier.GetSnapStatus(ctx, *txRow.PaymentURL)
+	if err != nil {
+		// Gateway tidak terjangkau / token expired — abaikan, kembalikan
+		// state apa adanya; webhook tetap jalur utama.
+		log.Printf("check-payment booking %s tx %s: snap status error: %v", bookingID, txRow.OrderID, err)
+		return b, nil
+	}
+	settled := st.TransactionStatus == "settlement" ||
+		(st.TransactionStatus == "capture" && st.FraudStatus == "accept")
+	if !settled {
+		return b, nil
+	}
+	// Settled di gateway → lempar ke pipeline webhook biasa (idempotent,
+	// termasuk gross_amount check & branch adjustment charge).
+	if err := s.HandleNotification(ctx, st); err != nil {
+		log.Printf("check-payment booking %s tx %s: settle gagal: %v", bookingID, txRow.OrderID, err)
+	}
+	return s.bookings.GetByID(ctx, bookingID, userID)
 }

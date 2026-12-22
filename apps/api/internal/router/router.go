@@ -110,6 +110,7 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	mux.Handle("GET /api/v1/bookings/me", authMW(http.HandlerFunc(bookingHandler.ListMine)))
 	mux.Handle("GET /api/v1/bookings/{id}", authMW(http.HandlerFunc(bookingHandler.GetOne)))
 	mux.Handle("POST /api/v1/bookings/{id}/pay", authMW(http.HandlerFunc(paymentHandler.Pay)))
+	mux.Handle("POST /api/v1/bookings/{id}/check-payment", authMW(http.HandlerFunc(paymentHandler.CheckPayment)))
 	// Webhook gateway — tanpa auth, keamanan via signature verification.
 	mux.HandleFunc("POST /api/v1/payments/midtrans/notify", paymentHandler.Notify)
 	// Endpoint simulasi settle — HANYA ada saat PAYMENT_PROVIDER=test (dev).

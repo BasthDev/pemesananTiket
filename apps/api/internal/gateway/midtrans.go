@@ -202,6 +202,107 @@ func (m *Midtrans) statusURL(orderID string) string {
 	return base + orderID + "/status"
 }
 
+// snapBaseURL membedakan environment Snap (app.{sandbox.}midtrans.com)
+// dari Core API (api.{sandbox.}midtrans.com).
+func (m *Midtrans) snapBaseURL() string {
+	if m.isProd {
+		return "https://app.midtrans.com"
+	}
+	return "https://app.sandbox.midtrans.com"
+}
+
+// SnapTokenFromURL mengekstrak token Snap dari redirect_url yang disimpan
+// (format: {snapBase}/snap/v{1,2,4}/redirection/{token} atau .../transactions/{token}).
+func SnapTokenFromURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	segs := strings.Split(strings.Trim(u.Path, "/"), "/")
+	for i, s := range segs {
+		if (s == "redirection" || s == "transactions") && i+1 < len(segs) {
+			return segs[i+1]
+		}
+	}
+	if len(segs) > 0 {
+		return segs[len(segs)-1]
+	}
+	return ""
+}
+
+// GetSnapStatus memanggil Snap Status API untuk redirect_url Snap yang
+// tersimpan. Token diekstrak dari URL.
+// PENTING: transaksi yang dibuat via Snap TIDAK bisa di-query lewat Core
+// API /v2/{order_id}/status (selalu 404) — wajib lewat endpoint Snap ini.
+func (m *Midtrans) GetSnapStatus(ctx context.Context, paymentURL string) (*Notification, error) {
+	token := SnapTokenFromURL(paymentURL)
+	if token == "" {
+		return nil, fmt.Errorf("snap token kosong")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		m.snapBaseURL()+"/snap/v1/transactions/"+token+"/status", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", m.authHeader())
+
+	resp, err := m.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("midtrans snap status: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("midtrans snap status %d", resp.StatusCode)
+	}
+	var st struct {
+		Token             string `json:"token"`
+		StatusCode        string `json:"status_code"`
+		TransactionID     string `json:"transaction_id"`
+		GrossAmount       string `json:"gross_amount"`
+		OrderID           string `json:"order_id"`
+		PaymentType       string `json:"payment_type"`
+		TransactionStatus string `json:"transaction_status"`
+		FraudStatus       string `json:"fraud_status"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		return nil, err
+	}
+	return &Notification{
+		OrderID:           st.OrderID,
+		StatusCode:        st.StatusCode,
+		GrossAmount:       st.GrossAmount,
+		TransactionStatus: st.TransactionStatus,
+		FraudStatus:       st.FraudStatus,
+		PaymentType:       st.PaymentType,
+		TransactionID:     st.TransactionID,
+	}, nil
+}
+
+// VerifySnapStatus memverifikasi notifikasi webhook dengan mencocokkan
+// field-nya ke hasil Snap Status API (server-to-server, lebih kuat dari
+// signature semata). paymentURL adalah redirect_url Snap yang tersimpan.
+func (m *Midtrans) VerifySnapStatus(ctx context.Context, paymentURL string, n *Notification) (bool, error) {
+	st, err := m.GetSnapStatus(ctx, paymentURL)
+	if err != nil {
+		return false, err
+	}
+	if st.OrderID != n.OrderID {
+		return false, nil
+	}
+	if st.StatusCode != n.StatusCode || st.TransactionStatus != n.TransactionStatus {
+		return false, nil
+	}
+	if n.GrossAmount != "" && st.GrossAmount != "" {
+		gf, err1 := strconv.ParseFloat(n.GrossAmount, 64)
+		sf, err2 := strconv.ParseFloat(st.GrossAmount, 64)
+		if err1 == nil && err2 == nil && gf != sf {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // VerifyNotification memverifikasi notifikasi dengan memanggil Get Status API
 // dan membandingkan field penting dengan payload notifikasi. Ini metode
 // verifikasi alternatif resmi Midtrans — dipakai bila signature_key tidak

@@ -302,6 +302,14 @@ Setiap promo punya benefit + aturan yang ditegakkan server-side saat redeem **da
   - `test` — provider `test` (dev only): `qr_code` + `order_id` untuk `POST /payments/test/settle`.
 - **Error:** booking bukan milik user / status salah → `400/409`.
 
+### 6.4a Cek Status Pembayaran (rekonsiliasi)
+
+- **Endpoint:** `POST /api/v1/bookings/{id}/check-payment`
+- **Auth:** Bearer JWT
+- **Response `200`:** objek `Booking` terbaru.
+- **Fungsi:** jaring pengaman bila webhook payment gateway belum sampai atau gagal diverifikasi. Server mengecek status transaksi Snap langsung ke Midtrans (Snap Status API — Catatan: transaksi Snap tidak bisa di-query lewat Core API `/v2/{order_id}/status`, selalu 404) dan men-settle booking bila sudah `settlement`/`capture-accept`. Idempotent — aman dipanggil berulang (app memanggil saat polling halaman pembayaran).
+- **Catatan verifikasi webhook:** notifikasi Midtrans diverifikasi berjenjang — signature SHA512 → Core Get Status API → Snap Status API (via `payment_url` tersimpan). Transaksi Snap yang signature-nya tidak cocok tetap bisa settle selama field order_id/status/gross_amount cocok dengan status resmi gateway.
+
 ### 6.5 Batalkan Booking
 
 - **Endpoint:** `POST /api/v1/bookings/{id}/cancel`
