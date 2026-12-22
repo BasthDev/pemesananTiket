@@ -31,6 +31,7 @@ import {
 } from '../../services/trip.service';
 import { BookingService, prewarmPayment } from '../../services/booking.service';
 import { consumeBookingFormReset } from '../../lib/bookingFormReset';
+import { consumePendingRedemption } from '../../lib/pendingRedemption';
 import Animated, { useAnimatedScrollHandler } from 'react-native-reanimated';
 import { tabBarOnScroll } from '../../lib/tabBarScroll';
 import {
@@ -254,6 +255,7 @@ export default function PesanScreen() {
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [promoTitles, setPromoTitles] = useState<Record<string, string>>({});
   const [redemptions, setRedemptions] = useState<PromoRedemption[]>([]);
+  const [redemptionsReady, setRedemptionsReady] = useState(false);
   const [redemptionId, setRedemptionId] = useState<string | null>(null);
   const [booking, setBooking] = useState(false);
   const isFocused = useIsFocused();
@@ -269,7 +271,11 @@ export default function PesanScreen() {
             (!r.expires_at || new Date(r.expires_at).getTime() > now),
         ),
       );
-    } catch {}
+    } catch {
+      // keep last known redemptions on transient failure
+    } finally {
+      setRedemptionsReady(true);
+    }
   }, []);
 
   const refreshRoutes = useCallback(async (force = false) => {
@@ -300,6 +306,28 @@ export default function PesanScreen() {
       cancelled = true;
     };
   }, [refreshRoutes, refreshRedemptions]);
+
+  // Kupon dipilih di halaman "Kupon Saya" → bawa ke sini dan auto-apply:
+  // kelas ikut disesuaikan agar redemption langsung valid saat hold.
+  useEffect(() => {
+    if (!redemptionsReady) return;
+    const pendingId = consumePendingRedemption();
+    if (!pendingId) return;
+    const red = redemptions.find((r) => r.id === pendingId);
+    if (!red) return;
+    void Promise.resolve().then(() => {
+      if (CLASSES.includes(red.class)) {
+        setCabinClass(red.class);
+        setRedemptionId(red.id);
+      } else {
+        showPopup({
+          type: 'info',
+          title: 'Kelas Tidak Cocok',
+          message: `Kupon ini hanya berlaku untuk kelas ${red.class}.`,
+        });
+      }
+    });
+  }, [redemptionsReady, redemptions]);
 
   useEffect(() => {
     const incoming = params.routeId;

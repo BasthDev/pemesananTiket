@@ -1,12 +1,22 @@
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../../lib/auth';
 import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
-import { FadeSlideIn, HeaderBackButton, LoadingView } from '../../components/app-ui';
+import { setPendingRedemption } from '../../lib/pendingRedemption';
+import {
+  FadeSlideIn,
+  HeaderBackButton,
+  LoadingView,
+} from '../../components/app-ui';
+import {
+  PromotionService,
+  type Promo,
+  type PromoRedemption,
+} from '../../services/promotion.service';
 
 interface InfoBlock {
   heading?: string;
@@ -110,13 +120,141 @@ const INFO_PAGES: Record<string, InfoPage> = {
   coupon: {
     title: 'Kupon Saya',
     subtitle: 'Tukar poin menjadi kupon tiket',
-    empty: {
-      icon: 'pricetag-outline',
-      title: 'Belum ada kupon',
-      desc: 'Kupon promo akan muncul di sini saat tersedia untuk akun Anda',
-    },
   },
 };
+
+const REDEMPTION_STATUS: Record<PromoRedemption['status'], { label: string; color: string }> = {
+  issued: { label: 'Siap dipakai', color: Colors.success },
+  used: { label: 'Terpakai', color: Colors.textSecondary },
+  expired: { label: 'Kedaluwarsa', color: Colors.textSecondary },
+  revoked: { label: 'Dibatalkan', color: Colors.error },
+};
+
+function isUsable(r: PromoRedemption): boolean {
+  return (
+    r.status === 'issued' &&
+    (!r.expires_at || new Date(r.expires_at).getTime() > Date.now())
+  );
+}
+
+// Halaman "Kupon Saya" — daftar redemption asli dari server, dengan
+// tombol Pakai yang membawa kupon ke tab Pesan (auto-terpilih saat
+// booking → total 0 → bayar langsung lunas tanpa gateway).
+function CouponScreen() {
+  const [items, setItems] = useState<
+    { red: PromoRedemption; promo?: Promo }[] | null
+  >(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [res, promos] = await Promise.all([
+        PromotionService.myRedemptions(),
+        PromotionService.list().catch(() => [] as Promo[]),
+      ]);
+      const map = new Map(promos.map((p) => [p.id, p]));
+      setItems(
+        [...res.redemptions]
+          .sort((a, b) => Number(isUsable(b)) - Number(isUsable(a)))
+          .map((red) => ({ red, promo: map.get(red.promo_id) })),
+      );
+    } catch {
+      setItems([]);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+
+  if (items === null) {
+    return <LoadingView />;
+  }
+
+  const usableCount = items.filter((i) => isUsable(i.red)).length;
+
+  return (
+    <LinearGradient colors={Colors.bgGradient} style={styles.flex}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+      >
+        {items.length === 0 ? (
+          <View style={styles.empty}>
+            <View style={styles.emptyIcon}>
+              <Ionicons name="pricetag-outline" size={30} color={Colors.primary} />
+            </View>
+            <Text style={styles.emptyTitle}>Belum ada kupon</Text>
+            <Text style={styles.emptyDesc}>
+              Tukar poin member menjadi kupon tiket gratis lewat halaman Promo
+            </Text>
+          </View>
+        ) : (
+          <>
+            {usableCount > 0 ? (
+              <Text style={styles.sectionHint}>
+                {usableCount} kupon siap dipakai — pilih lalu pesan tiket di tab Pesan
+              </Text>
+            ) : null}
+            {items.map(({ red, promo }, i) => {
+              const usable = isUsable(red);
+              const status = REDEMPTION_STATUS[red.status];
+              return (
+                <FadeSlideIn key={red.id} beginY={14} delay={Math.min(i, 6) * 50}>
+                  <View style={[styles.card, !usable && styles.cardMuted]}>
+                    <View style={styles.cardTop}>
+                      <View style={styles.cardIcon}>
+                        <Ionicons
+                          name="ticket-outline"
+                          size={20}
+                          color={usable ? Colors.primary : Colors.textSecondary}
+                        />
+                      </View>
+                      <View style={styles.cardInfo}>
+                        <Text style={styles.cardTitle} numberOfLines={1}>
+                          {promo?.title ?? 'Kupon Promo'}
+                        </Text>
+                        <Text style={styles.cardSub}>
+                          Kelas {red.class}
+                          {promo?.tag ? ` • ${promo.tag}` : ''}
+                        </Text>
+                      </View>
+                      <Text style={[styles.cardStatus, { color: status.color }]}>
+                        {status.label}
+                      </Text>
+                    </View>
+                    {red.expires_at ? (
+                      <Text style={styles.cardExpiry}>
+                        Berlaku sampai{' '}
+                        {new Date(red.expires_at).toLocaleDateString('id-ID', {
+                          day: 'numeric',
+                          month: 'long',
+                          year: 'numeric',
+                        })}
+                      </Text>
+                    ) : null}
+                    {usable ? (
+                      <Pressable
+                        style={styles.useBtn}
+                        onPress={() => {
+                          setPendingRedemption(red.id);
+                          router.push('/pesan');
+                        }}
+                      >
+                        <Text style={styles.useBtnText}>Pakai</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </FadeSlideIn>
+              );
+            })}
+          </>
+        )}
+      </ScrollView>
+    </LinearGradient>
+  );
+}
 
 export default function InfoScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
@@ -139,6 +277,10 @@ export default function InfoScreen() {
     return (
       <LoadingView />
     );
+  }
+
+  if (slug === 'coupon') {
+    return <CouponScreen />;
   }
 
   return (
@@ -244,5 +386,60 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     textAlign: 'center',
     lineHeight: 20,
+  },
+  sectionHint: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    marginBottom: 4,
+  },
+  cardMuted: {
+    opacity: 0.55,
+  },
+  cardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  cardIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: Radius.lg,
+    backgroundColor: Colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardInfo: {
+    flex: 1,
+  },
+  cardTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  cardSub: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  cardStatus: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+  },
+  cardExpiry: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    marginTop: 10,
+  },
+  useBtn: {
+    marginTop: 12,
+    backgroundColor: Colors.primary,
+    borderRadius: Radius.lg,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  useBtnText: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.surfaceWhite,
   },
 });
