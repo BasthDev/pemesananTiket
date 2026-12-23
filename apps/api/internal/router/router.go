@@ -61,7 +61,7 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	adjustmentSvc := service.NewAdjustmentService(db, bookingRepo, tripRepo,
 		promoRepo, pointsRepo, paymentRepo, adjustmentRepo, bookingSvc, payGW)
 	adjustmentHandler := handler.NewAdjustmentHandler(adjustmentSvc)
-	paymentSvc := service.NewPaymentService(db, bookingRepo, paymentRepo, bookingSvc, adjustmentSvc, payGW)
+	paymentSvc := service.NewPaymentService(db, bookingRepo, paymentRepo, profRepo, bookingSvc, adjustmentSvc, payGW)
 	paymentHandler := handler.NewPaymentHandler(paymentSvc)
 
 	authMW := middleware.SupabaseJWT(cfg.SupabaseJWTSecret, cfg.SupabaseURL)

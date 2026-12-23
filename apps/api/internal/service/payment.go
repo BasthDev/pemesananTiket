@@ -33,6 +33,7 @@ type PaymentService struct {
 	db         *pgxpool.Pool
 	bookings   *repository.BookingRepository
 	payments   *repository.PaymentRepository
+	profiles   *repository.ProfileRepository
 	bookingSvc *BookingService
 	adjustSvc  *AdjustmentService // settle charge selisih adjustment
 	gw         gateway.Gateway              // nil = mode mock/legacy (langsung paid)
@@ -46,6 +47,7 @@ func NewPaymentService(
 	db *pgxpool.Pool,
 	bookings *repository.BookingRepository,
 	payments *repository.PaymentRepository,
+	profiles *repository.ProfileRepository,
 	bookingSvc *BookingService,
 	adjustSvc *AdjustmentService,
 	gw gateway.Gateway,
@@ -69,7 +71,7 @@ func NewPaymentService(
 		}
 	}
 	return &PaymentService{
-		db: db, bookings: bookings, payments: payments,
+		db: db, bookings: bookings, payments: payments, profiles: profiles,
 		bookingSvc: bookingSvc, adjustSvc: adjustSvc, gw: gw, verifier: verifier, statusAPI: statusAPI,
 		snapVerifier: snapVerifier, refunder: refunder,
 	}
@@ -128,8 +130,17 @@ func (s *PaymentService) CreateCharge(ctx context.Context, userID, customerEmail
 	if err != nil {
 		return nil, err
 	}
+	// Data customer di gateway SELALU dari profil user yang login —
+	// bukan nama penumpang yang diketik di form pesanan.
 	custName := "NYX Customer"
-	if len(b.Passengers) > 0 && b.Passengers[0].Name != "" {
+	custPhone := ""
+	if prof, perr := s.profiles.GetByUserID(ctx, userID); perr == nil && prof != nil {
+		if prof.FullName != "" {
+			custName = prof.FullName
+		}
+		custPhone = prof.Phone
+	}
+	if custName == "NYX Customer" && len(b.Passengers) > 0 && b.Passengers[0].Name != "" {
 		custName = b.Passengers[0].Name
 	}
 
@@ -171,6 +182,7 @@ func (s *PaymentService) CreateCharge(ctx context.Context, userID, customerEmail
 		Amount:        b.TotalPrice,
 		CustomerName:  custName,
 		CustomerEmail: customerEmail,
+		CustomerPhone: custPhone,
 		ItemName:      fmt.Sprintf("Tiket Ferry %s", b.RouteID),
 		FinishURL:     returnURL,
 	})

@@ -12,6 +12,7 @@ type ChargeRequest struct {
 	Amount        int
 	CustomerName  string
 	CustomerEmail string
+	CustomerPhone string
 	ItemName      string
 	// FinishURL adalah URL yang dituju user setelah selesai bayar di halaman
 	// gateway (mis. deep link balik ke app). Kosong → default provider.

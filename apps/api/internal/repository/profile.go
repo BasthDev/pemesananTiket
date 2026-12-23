@@ -21,7 +21,7 @@ func NewProfileRepository(db *pgxpool.Pool) *ProfileRepository {
 func (r *ProfileRepository) GetByUserID(ctx context.Context, userID string) (*domain.Profile, error) {
 	var p domain.Profile
 	q := `
-		SELECT user_id, full_name, username, bio, avatar_url, birth_date::text, age, gender, extra, created_at, updated_at
+		SELECT user_id, full_name, username, bio, avatar_url, birth_date::text, age, gender, phone, extra, created_at, updated_at
 		FROM public.profiles
 		WHERE user_id = $1
 	`
@@ -34,6 +34,7 @@ func (r *ProfileRepository) GetByUserID(ctx context.Context, userID string) (*do
 		&p.BirthDate,
 		&p.Age,
 		&p.Gender,
+		&p.Phone,
 		&p.Extra,
 		&p.CreatedAt,
 		&p.UpdatedAt,
@@ -55,8 +56,8 @@ func (r *ProfileRepository) Upsert(ctx context.Context, userID string, in domain
 
 	var p domain.Profile
 	q := `
-		INSERT INTO public.profiles (user_id, full_name, username, bio, avatar_url, birth_date, age, gender, extra, updated_at)
-		VALUES ($1, $2, NULLIF($3, ''), $4, $5, NULLIF($6, '')::date, $7, $8, $9::jsonb, NOW())
+		INSERT INTO public.profiles (user_id, full_name, username, bio, avatar_url, birth_date, age, gender, phone, extra, updated_at)
+		VALUES ($1, $2, NULLIF($3, ''), $4, $5, NULLIF($6, '')::date, $7, $8, $9, $10::jsonb, NOW())
 		ON CONFLICT (user_id) DO UPDATE SET
 			full_name = EXCLUDED.full_name,
 			username = COALESCE(EXCLUDED.username, public.profiles.username),
@@ -65,9 +66,10 @@ func (r *ProfileRepository) Upsert(ctx context.Context, userID string, in domain
 			birth_date = COALESCE(EXCLUDED.birth_date, public.profiles.birth_date),
 			age = COALESCE(EXCLUDED.age, public.profiles.age),
 			gender = CASE WHEN EXCLUDED.gender = '' THEN public.profiles.gender ELSE EXCLUDED.gender END,
+			phone = CASE WHEN EXCLUDED.phone = '' THEN public.profiles.phone ELSE EXCLUDED.phone END,
 			extra = public.profiles.extra || EXCLUDED.extra,
 			updated_at = NOW()
-		RETURNING user_id, full_name, username, bio, avatar_url, birth_date::text, age, gender, extra, created_at, updated_at
+		RETURNING user_id, full_name, username, bio, avatar_url, birth_date::text, age, gender, phone, extra, created_at, updated_at
 	`
 	err := r.db.QueryRow(
 		ctx,
@@ -80,6 +82,7 @@ func (r *ProfileRepository) Upsert(ctx context.Context, userID string, in domain
 		in.BirthDate,
 		in.Age,
 		in.Gender,
+		in.Phone,
 		[]byte(extra),
 	).Scan(
 		&p.UserID,
@@ -90,6 +93,7 @@ func (r *ProfileRepository) Upsert(ctx context.Context, userID string, in domain
 		&p.BirthDate,
 		&p.Age,
 		&p.Gender,
+		&p.Phone,
 		&p.Extra,
 		&p.CreatedAt,
 		&p.UpdatedAt,
@@ -108,7 +112,7 @@ func (r *ProfileRepository) UpdateAvatarURL(ctx context.Context, userID, avatarU
 		ON CONFLICT (user_id) DO UPDATE SET
 			avatar_url = EXCLUDED.avatar_url,
 			updated_at = NOW()
-		RETURNING user_id, full_name, username, bio, avatar_url, birth_date::text, age, gender, extra, created_at, updated_at
+		RETURNING user_id, full_name, username, bio, avatar_url, birth_date::text, age, gender, phone, extra, created_at, updated_at
 	`
 	err := r.db.QueryRow(ctx, q, userID, avatarURL).Scan(
 		&p.UserID,
@@ -119,6 +123,7 @@ func (r *ProfileRepository) UpdateAvatarURL(ctx context.Context, userID, avatarU
 		&p.BirthDate,
 		&p.Age,
 		&p.Gender,
+		&p.Phone,
 		&p.Extra,
 		&p.CreatedAt,
 		&p.UpdatedAt,

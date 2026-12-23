@@ -10,6 +10,7 @@ export interface UserProfile {
   birth_date: string | null;
   age: number | null;
   gender: string;
+  phone: string;
   extra: Record<string, unknown>;
   created_at: string;
   updated_at: string;

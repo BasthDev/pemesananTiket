@@ -14,6 +14,7 @@ type Profile struct {
 	BirthDate *string         `json:"birth_date"`
 	Age       *int            `json:"age"`
 	Gender    string          `json:"gender"`
+	Phone     string          `json:"phone"`
 	Extra     json.RawMessage `json:"extra"`
 	CreatedAt time.Time       `json:"created_at"`
 	UpdatedAt time.Time       `json:"updated_at"`
@@ -27,5 +28,6 @@ type UpsertProfileInput struct {
 	BirthDate *string         `json:"birth_date"`
 	Age       *int            `json:"age"`
 	Gender    string          `json:"gender"`
+	Phone     string          `json:"phone"`
 	Extra     json.RawMessage `json:"extra"`
 }

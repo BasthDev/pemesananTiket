@@ -60,6 +60,7 @@ type snapTransaction struct {
 type snapCustomer struct {
 	FirstName string `json:"first_name"`
 	Email     string `json:"email"`
+	Phone     string `json:"phone,omitempty"`
 }
 
 type snapItem struct {
@@ -98,7 +99,7 @@ func (m *Midtrans) CreateCharge(ctx context.Context, req ChargeRequest) (*Charge
 
 	body, err := json.Marshal(snapRequest{
 		TransactionDetails: snapTransaction{OrderID: req.OrderID, GrossAmount: req.Amount},
-		CustomerDetails:    snapCustomer{FirstName: name, Email: email},
+		CustomerDetails:    snapCustomer{FirstName: name, Email: email, Phone: req.CustomerPhone},
 		ItemDetails: []snapItem{{
 			ID: "booking", Price: req.Amount, Quantity: 1, Name: itemName,
 		}},

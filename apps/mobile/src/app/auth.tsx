@@ -90,6 +90,7 @@ export default function AuthScreen() {
   const [username, setUsername] = useState('');
   const [dob, setDob] = useState<Date | null>(null);
   const [gender, setGender] = useState('');
+  const [phone, setPhone] = useState('');
 
   const isMountedRef = useRef(true);
   const submittingRef = useRef(false);
@@ -210,6 +211,11 @@ export default function AuthScreen() {
       showPopup({ type: 'error', title: 'Data belum lengkap', message: 'Silakan pilih jenis kelamin Anda.' });
       return;
     }
+    const phoneDigits = phone.replace(/\D/g, '');
+    if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+      showPopup({ type: 'error', title: 'Data belum lengkap', message: 'Nomor HP aktif wajib diisi (10–15 digit).' });
+      return;
+    }
 
     submittingRef.current = true;
     setBtn(mode, 'loading');
@@ -221,6 +227,7 @@ export default function AuthScreen() {
         birth_date: toIsoDateString(dob),
         age,
         gender,
+        phone: phoneDigits,
       };
       await AsyncStorage.setItem(PENDING_PROFILE_KEY, JSON.stringify(draft));
 
@@ -413,6 +420,15 @@ export default function AuthScreen() {
                     />
 
                     <AuthInput
+                      label="Nomor HP Aktif"
+                      icon="call-outline"
+                      value={phone}
+                      onChangeText={setPhone}
+                      keyboardType="phone-pad"
+                      autoCapitalize="none"
+                    />
+
+                    <AuthInput
                       label="Password"
                       icon="lock-outline"
                       value={password}
@@ -494,7 +510,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    opacity: 0.2,
+    opacity: 0.03
   },
   bgImage: {
     width: '100%',
