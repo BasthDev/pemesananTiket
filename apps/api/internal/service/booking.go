@@ -21,11 +21,12 @@ const (
 )
 
 type BookingService struct {
-	db       *pgxpool.Pool
-	bookings *repository.BookingRepository
-	trips    *repository.TripRepository
-	promos   *repository.PromotionRepository
-	points   *repository.PointsRepository
+	db          *pgxpool.Pool
+	bookings    *repository.BookingRepository
+	trips       *repository.TripRepository
+	promos      *repository.PromotionRepository
+	points      *repository.PointsRepository
+	adjustments *repository.AdjustmentRepository
 }
 
 func NewBookingService(
@@ -34,8 +35,9 @@ func NewBookingService(
 	trips *repository.TripRepository,
 	promos *repository.PromotionRepository,
 	points *repository.PointsRepository,
+	adjustments *repository.AdjustmentRepository,
 ) *BookingService {
-	return &BookingService{db: db, bookings: bookings, trips: trips, promos: promos, points: points}
+	return &BookingService{db: db, bookings: bookings, trips: trips, promos: promos, points: points, adjustments: adjustments}
 }
 
 func uniqueSortedIDs(ids ...string) []string {
@@ -653,6 +655,31 @@ func (s *BookingService) SweepExpiredHolds(ctx context.Context) (int, error) {
 	return len(expired), nil
 }
 
+// attachChangeSummaries mengisi ChangeCount/LastChangeType/LastChangeAt
+// dari booking_adjustments completed — dipakai GetBooking & ListMyBookings.
+func (s *BookingService) attachChangeSummaries(ctx context.Context, bookings []domain.Booking) error {
+	if s.adjustments == nil || len(bookings) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(bookings))
+	for _, b := range bookings {
+		ids = append(ids, b.ID)
+	}
+	sums, err := s.adjustments.CompletedSummaries(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for i := range bookings {
+		if sum, ok := sums[bookings[i].ID]; ok {
+			bookings[i].ChangeCount = sum.Count
+			bookings[i].LastChangeType = sum.LastType
+			at := sum.LastAt
+			bookings[i].LastChangeAt = &at
+		}
+	}
+	return nil
+}
+
 func (s *BookingService) GetBooking(ctx context.Context, userID, bookingID string) (*domain.Booking, error) {
 	b, err := s.bookings.GetByID(ctx, bookingID, userID)
 	if err != nil {
@@ -661,9 +688,21 @@ func (s *BookingService) GetBooking(ctx context.Context, userID, bookingID strin
 	if b == nil {
 		return nil, ErrNotFound
 	}
+	tmp := []domain.Booking{*b}
+	if err := s.attachChangeSummaries(ctx, tmp); err != nil {
+		return nil, err
+	}
+	*b = tmp[0]
 	return b, nil
 }
 
 func (s *BookingService) ListMyBookings(ctx context.Context, userID string) ([]domain.Booking, error) {
-	return s.bookings.ListByUser(ctx, userID, 50)
+	list, err := s.bookings.ListByUser(ctx, userID, 50)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.attachChangeSummaries(ctx, list); err != nil {
+		return nil, err
+	}
+	return list, nil
 }

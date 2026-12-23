@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -154,4 +155,44 @@ func (r *AdjustmentRepository) SetCharge(ctx context.Context, q DBTX, id, paymen
 		UPDATE public.booking_adjustments SET charge_payment_id = $2 WHERE id = $1
 	`, id, paymentID)
 	return err
+}
+
+// ChangeSummary ringkasan adjustment completed per booking (untuk badge/report).
+type ChangeSummary struct {
+	Count    int
+	LastType string
+	LastAt   time.Time
+}
+
+// CompletedSummaries mengembalikan jumlah & perubahan terakhir yang
+// completed untuk sekumpulan booking — satu query untuk list & detail.
+func (r *AdjustmentRepository) CompletedSummaries(ctx context.Context, bookingIDs []string) (map[string]ChangeSummary, error) {
+	out := map[string]ChangeSummary{}
+	if len(bookingIDs) == 0 {
+		return out, nil
+	}
+	rows, err := r.db.Query(ctx, `
+		SELECT booking_id,
+		       COUNT(*)::int,
+		       MAX(created_at),
+		       (ARRAY_AGG(type ORDER BY created_at DESC))[1]
+		FROM public.booking_adjustments
+		WHERE status = 'completed' AND booking_id = ANY($1::uuid[])
+		GROUP BY booking_id
+	`, bookingIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var s ChangeSummary
+		var typ string
+		if err := rows.Scan(&id, &s.Count, &s.LastAt, &typ); err != nil {
+			return nil, err
+		}
+		s.LastType = typ
+		out[id] = s
+	}
+	return out, rows.Err()
 }

@@ -32,7 +32,6 @@ import {
 import { BookingService, prewarmPayment } from '../../services/booking.service';
 import { consumeBookingFormReset } from '../../lib/bookingFormReset';
 import { consumePendingRedemption } from '../../lib/pendingRedemption';
-import CouponCard from '../../components/CouponCard';
 import Animated, { useAnimatedScrollHandler } from 'react-native-reanimated';
 import { tabBarOnScroll } from '../../lib/tabBarScroll';
 import {
@@ -259,6 +258,7 @@ export default function PesanScreen() {
   const [redemptions, setRedemptions] = useState<PromoRedemption[]>([]);
   const [redemptionsReady, setRedemptionsReady] = useState(false);
   const [redemptionId, setRedemptionId] = useState<string | null>(null);
+  const [couponPicker, setCouponPicker] = useState(false);
   const [booking, setBooking] = useState(false);
   const isFocused = useIsFocused();
 
@@ -820,35 +820,62 @@ export default function PesanScreen() {
           {redemptions.length > 0 ? (
             <FadeSlideIn beginY={14} active={isFocused} delay={360}>
               <SectionTitle>Kupon Promo</SectionTitle>
-              <View style={{ gap: 8 }}>
-                {redemptions.map((red) => {
-                  const active = redemptionId === red.id;
-                  const mismatch = red.class !== cabinClass;
-                  return (
-                    <CouponCard
-                      key={red.id}
-                      mode="minimal"
-                      redemption={red}
-                      promoTitle={promoTitles[red.promo_id]}
-                      active={active}
-                      mismatch={mismatch}
-                      onPress={() => {
-                        if (active) {
-                          setRedemptionId(null);
-                        } else if (mismatch) {
-                          showPopup({
-                            type: 'info',
-                            title: 'Kelas Tidak Cocok',
-                            message: `Kupon ini hanya berlaku untuk kelas ${red.class}.`,
-                          });
-                        } else {
-                          setRedemptionId(red.id);
-                        }
-                      }}
-                    />
-                  );
-                })}
-              </View>
+              <Pressable
+                style={styles.dropdown}
+                onPress={() => setCouponPicker(true)}
+              >
+                <Ionicons
+                  name="ticket-outline"
+                  size={18}
+                  color={selectedRedemption ? Colors.primary : Colors.textSecondary}
+                  style={{ marginRight: 10 }}
+                />
+                <Text
+                  style={[
+                    styles.dropdownValue,
+                    !selectedRedemption && { color: Colors.textSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {selectedRedemption
+                    ? `${promoTitles[selectedRedemption.promo_id] ?? 'Kupon'} • ${selectedRedemption.class}`
+                    : 'Pilih kupon (opsional)'}
+                </Text>
+                <Ionicons name="chevron-down" size={18} color={Colors.textSecondary} />
+              </Pressable>
+              <PickerModal
+                visible={couponPicker}
+                title="Pilih Kupon"
+                presentation="sheet"
+                searchable={false}
+                options={[
+                  { id: '', label: 'Tanpa kupon' },
+                  ...redemptions.map((red) => ({
+                    id: red.id,
+                    label: promoTitles[red.promo_id] ?? 'Kupon',
+                    sub: `Kelas ${red.class}${red.class !== cabinClass ? ' — tidak cocok dengan kelas terpilih' : ''}`,
+                  })),
+                ]}
+                selectedId={redemptionId ?? ''}
+                onSelect={(opt) => {
+                  setCouponPicker(false);
+                  if (!opt.id) {
+                    setRedemptionId(null);
+                    return;
+                  }
+                  const red = redemptions.find((r) => r.id === opt.id);
+                  if (red && red.class !== cabinClass) {
+                    showPopup({
+                      type: 'info',
+                      title: 'Kelas Tidak Cocok',
+                      message: `Kupon ini hanya berlaku untuk kelas ${red.class}.`,
+                    });
+                    return;
+                  }
+                  setRedemptionId(opt.id);
+                }}
+                onClose={() => setCouponPicker(false)}
+              />
             </FadeSlideIn>
           ) : null}
 

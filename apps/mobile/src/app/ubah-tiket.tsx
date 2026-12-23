@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -76,6 +76,8 @@ export default function UbahTiketScreen() {
   // Snap dibuka di WebView in-app (sama seperti halaman pembayaran utama).
   const [snapUrl, setSnapUrl] = useState<string | null>(null);
   const [snapReturnUrl, setSnapReturnUrl] = useState('');
+  const snapOpenRef = useRef(false);
+  const pendingPollRef = useRef<{ adjId: string; successTitle: string } | null>(null);
 
   const titles: Record<Mode, string> = {
     refund: 'Refund Tiket',
@@ -117,6 +119,34 @@ export default function UbahTiketScreen() {
     }, [load]),
   );
 
+  useEffect(() => {
+    snapOpenRef.current = !!snapUrl;
+    // User menutup WebView manual → cek status adjustment sekali lagi,
+    // lalu refresh banner "menunggu pembayaran" tanpa menutup halaman.
+    if (snapUrl) return;
+    const p = pendingPollRef.current;
+    if (!p) return;
+    pendingPollRef.current = null;
+    void (async () => {
+      const list = await AdjustmentService.listByBooking(id!).catch(() => null);
+      const done = list?.adjustments.find((a) => a.id === p.adjId);
+      if (done?.status === 'completed') {
+        showPopup({ type: 'success', title: p.successTitle, message: 'Perubahan tiket berhasil.' });
+        router.back();
+        return;
+      }
+      if (done && (done.status === 'failed' || done.status === 'refund_required')) {
+        showPopup({ type: 'error', title: 'Perubahan gagal', message: 'Selisih tidak dapat diproses — dana sudah dikembalikan otomatis.' });
+        router.back();
+        return;
+      }
+      setActing(false);
+      showPopup({ type: 'info', title: 'Menunggu konfirmasi', message: 'Pembayaran masih diproses. Cek detail tiket beberapa saat lagi.' });
+      void load();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapUrl]);
+
   const route = routes.find((r) => r.id === booking?.route_id) ?? null;
   const reverseRoute =
     route != null
@@ -140,12 +170,16 @@ export default function UbahTiketScreen() {
     .filter((s): s is SailingSlot => s != null);
 
   const pollAdjustment = async (adjId: string, successTitle: string) => {
-    // Polling sampai webhook Midtrans settle adjustment (maks ~20 dtk).
-    for (let i = 0; i < 14; i++) {
+    // Polling selama WebView Snap terbuka — modal TIDAK ditutup paksa.
+    // Berhenti sendiri saat settle atau saat user menutup modal manual.
+    pendingPollRef.current = { adjId, successTitle };
+    for (let i = 0; i < 60; i++) {
       await new Promise((r) => setTimeout(r, 1500));
+      if (!snapOpenRef.current) return; // user tutup manual → effect snapUrl yg handle
       const list = await AdjustmentService.listByBooking(id!).catch(() => null);
       const done = list?.adjustments.find((a) => a.id === adjId);
       if (done && (done.status === 'completed' || done.status === 'failed' || done.status === 'refund_required')) {
+        pendingPollRef.current = null;
         setSnapUrl(null);
         setActing(false);
         if (done.status === 'completed') {
@@ -157,10 +191,8 @@ export default function UbahTiketScreen() {
         return;
       }
     }
-    setSnapUrl(null);
-    setActing(false);
-    showPopup({ type: 'info', title: 'Menunggu konfirmasi', message: 'Perubahan sedang diproses. Cek detail tiket beberapa saat lagi.' });
-    router.back();
+    // Timeout ~90 dtk: biarkan WebView tetap terbuka; saat user menutup
+    // manual, effect snapUrl melakukan pengecekan terakhir.
   };
 
   const handleResult = async (res: AdjustmentResult, successTitle: string) => {

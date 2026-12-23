@@ -69,11 +69,20 @@ export default function BookingCard({
   return (
     <Pressable style={styles.card} onPress={onPress} disabled={!onPress}>
       <View style={styles.metaBar}>
-        <Text style={styles.bookingCode}>#{bookingCode}</Text>
-        <View style={[styles.badge, { backgroundColor: meta.bg }]}>
-          <Text style={[styles.badgeText, { color: meta.color }]}>
-            {isHeld ? `Bayar • ${formatTimeLeft(b.payment_expires_at, currentNow)}` : meta.label}
-          </Text>
+        <Text style={styles.bookingCode}>#{b.code || bookingCode}</Text>
+        <View style={styles.badgeRow}>
+          {b.change_count > 0 ? (
+            <View style={[styles.badge, { backgroundColor: Colors.surfaceMuted }]}>
+              <Text style={[styles.badgeText, { color: Colors.info }]}>
+                Diubah{b.change_count > 1 ? ` ×${b.change_count}` : ''}
+              </Text>
+            </View>
+          ) : null}
+          <View style={[styles.badge, { backgroundColor: meta.bg }]}>
+            <Text style={[styles.badgeText, { color: meta.color }]}>
+              {isHeld ? `Bayar • ${formatTimeLeft(b.payment_expires_at, currentNow)}` : meta.label}
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -161,6 +170,11 @@ const styles = StyleSheet.create({
     fontSize: FontSize.sm,
     lineHeight: 17,
     color: Colors.textSecondary,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   badge: {
     paddingHorizontal: 10,

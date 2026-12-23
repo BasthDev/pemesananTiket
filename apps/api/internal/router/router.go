@@ -38,11 +38,10 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	promoHandler := handler.NewPromotionHandler(promoSvc, cfg.AdminEmails)
 
 	bookingRepo := repository.NewBookingRepository(db)
-	bookingSvc := service.NewBookingService(db, bookingRepo, tripRepo, promoRepo, pointsRepo)
+	adjustmentRepo := repository.NewAdjustmentRepository(db)
+	bookingSvc := service.NewBookingService(db, bookingRepo, tripRepo, promoRepo, pointsRepo, adjustmentRepo)
 	bookingHandler := handler.NewBookingHandler(bookingSvc)
 	checkinHandler := handler.NewCheckinHandler(bookingSvc)
-
-	adjustmentRepo := repository.NewAdjustmentRepository(db)
 
 	// Payment gateway: PAYMENT_PROVIDER=test → TestGateway (QRIS dummy +
 	// settle simulasi, KHUSUS dev). Selain itu Midtrans Snap jika

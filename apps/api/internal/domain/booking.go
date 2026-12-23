@@ -44,6 +44,11 @@ type Booking struct {
 	PaidAt              *time.Time    `json:"paid_at"`
 	OutboundScannedAt   *time.Time    `json:"outbound_scanned_at"`
 	ReturnScannedAt     *time.Time    `json:"return_scanned_at"`
+	// Ringkasan perubahan tiket (diisi service, bukan kolom DB) — untuk
+	// badge "pernah diubah" di app & laporan admin.
+	ChangeCount    int        `json:"change_count"`
+	LastChangeType string     `json:"last_change_type,omitempty"`
+	LastChangeAt   *time.Time `json:"last_change_at,omitempty"`
 	CreatedAt           time.Time     `json:"created_at"`
 	UpdatedAt           time.Time     `json:"updated_at"`
 }

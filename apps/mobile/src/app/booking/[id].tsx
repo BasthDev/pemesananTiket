@@ -96,6 +96,12 @@ function LegContent({
   );
 }
 
+const CHANGE_TYPE_LABEL: Record<string, string> = {
+  reschedule: 'Ubah jadwal',
+  upgrade: 'Ubah kelas',
+  refund: 'Refund',
+};
+
 function formatDateTime(iso: string | null): string {
   if (!iso) return '-';
   const d = new Date(iso);
@@ -360,6 +366,20 @@ export default function BookingDetailScreen() {
               <View style={styles.infoRow}>
                 <Text style={styles.infoLabel}>Dibayar</Text>
                 <Text style={styles.infoValue}>{formatDateTime(booking.paid_at)}</Text>
+              </View>
+            ) : null}
+            {booking.change_count > 0 ? (
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Perubahan</Text>
+                <Text style={styles.infoValue}>
+                  {booking.change_count}×
+                  {booking.last_change_type
+                    ? ` • terakhir ${CHANGE_TYPE_LABEL[booking.last_change_type] ?? booking.last_change_type}`
+                    : ''}
+                  {booking.last_change_at
+                    ? ` • ${formatDateTime(booking.last_change_at)}`
+                    : ''}
+                </Text>
               </View>
             ) : null}
           </View>

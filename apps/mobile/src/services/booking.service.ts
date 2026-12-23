@@ -31,6 +31,9 @@ export interface Booking {
   paid_at: string | null;
   outbound_scanned_at: string | null;
   return_scanned_at: string | null;
+  change_count: number;
+  last_change_type?: 'refund' | 'reschedule' | 'upgrade';
+  last_change_at?: string | null;
   created_at: string;
   updated_at: string;
 }
