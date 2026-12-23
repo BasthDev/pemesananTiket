@@ -80,24 +80,10 @@ export default function AuthScreen() {
     Record<'login' | 'register', MorphButtonState>
   >({ login: 'idle', register: 'idle' });
   const insets = useSafeAreaInsets();
-  // Sheet bottom-anchored: tingginya mengikuti konten form.
-  // pageHeights = tinggi konten tiap halaman (diukur onLayout),
-  // sheetMaxH = tinggi area tersedia (diukur KAV — menyusut saat
-  // keyboard muncul), pagerHeight = min(konten, tersedia).
-  const [pageHeights, setPageHeights] = useState<[number, number]>([0, 0]);
+  // Sheet fixed 50% tinggi layar. sheetMaxH = area tersedia yang
+  // menyusut saat keyboard muncul (KAV) — dipakai sebagai safety cap.
   const [sheetMaxH, setSheetMaxH] = useState(0);
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-
-  const measurePage =
-    (idx: 0 | 1) => (e: { nativeEvent: { layout: { height: number } } }) => {
-      const h = e.nativeEvent.layout.height;
-      setPageHeights((prev) => {
-        if (prev[idx] === h) return prev;
-        const next: [number, number] = [prev[0], prev[1]];
-        next[idx] = h;
-        return next;
-      });
-    };
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -272,20 +258,12 @@ export default function AuthScreen() {
     }
   };
 
-  // Hero setinggi 50% layar; form tampil sebagai bottom sheet yang
-  // overlap ke bagian bawah hero — gambar kapal tetap terlihat di
-  // belakang sheet.
+  // Tinggi hero & sheet sama-sama 50% layar — keduanya bertemu pas.
+  // sheetH menyusut hanya jika keyboard menyisakan ruang < 50%.
   const heroHeight = Math.round(windowHeight * 0.5);
-  const SHEET_OVERLAP = 32;
-
-  // Tinggi pager = tinggi konten form, dibatasi ruang tersedia
-  // (menyusut otomatis saat keyboard membuka lewat sheetMaxH).
-  const contentH = Math.max(pageHeights[0], pageHeights[1]) + 64;
-  const availH =
-    (sheetMaxH > 0 ? sheetMaxH : windowHeight - heroHeight + SHEET_OVERLAP) -
-    insets.bottom -
-    16;
-  const pagerHeight = Math.min(Math.max(contentH, 120), Math.max(availH, 160));
+  const sheetHeight = Math.round(windowHeight * 0.5);
+  const sheetH = Math.min(sheetHeight, sheetMaxH > 0 ? sheetMaxH : sheetHeight);
+  const pagerHeight = Math.max(sheetH - insets.bottom, 160);
 
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.screen}>
@@ -343,12 +321,7 @@ export default function AuthScreen() {
         >
           {/* Spacer transparan — hero/bg tetap terlihat di atas sheet */}
           <View style={styles.flex} />
-          <View
-            style={[
-              styles.sheet,
-              sheetMaxH > 0 ? { maxHeight: sheetMaxH } : null,
-            ]}
-          >
+          <View style={[styles.sheet, { height: sheetH }]}>
             {/* Sheet sudah di bawah status bar — cukup bottom inset */}
             <SafeAreaView edges={['bottom']}>
               <View style={{ height: pagerHeight }}>
@@ -372,7 +345,6 @@ export default function AuthScreen() {
                   showsVerticalScrollIndicator={false}
                   nestedScrollEnabled
                 >
-                  <View onLayout={measurePage(0)}>
                   {/* Satu judul display besar — logo badge disembunyikan,
                       kata NYX tetap jadi aksen brand */}
                   <Text style={styles.pageTitleBig}>
@@ -417,7 +389,6 @@ export default function AuthScreen() {
                       <Text style={styles.switchTextBold}>Daftar sekarang</Text>
                     </Text>
                   </Pressable>
-                  </View>
                 </ScrollView>
               </View>
 
@@ -429,7 +400,6 @@ export default function AuthScreen() {
                   showsVerticalScrollIndicator={false}
                   nestedScrollEnabled
                 >
-                  <View onLayout={measurePage(1)}>
                   <Text style={styles.pageTitleBig}>
                     Buat akun di <Text style={styles.pageTitleBrand}>NYX</Text>
                   </Text>
@@ -507,7 +477,6 @@ export default function AuthScreen() {
                       <Text style={styles.switchTextBold}>Masuk</Text>
                     </Text>
                   </Pressable>
-                  </View>
                 </ScrollView>
               </View>
             </ScrollView>
