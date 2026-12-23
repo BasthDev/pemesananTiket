@@ -247,7 +247,7 @@ export default function AuthScreen() {
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.screen}>
       <Image
-        source={require('../../assets/images/bg.png')}
+        source={require('../../assets/hero.jpg')}
         style={styles.bgImage}
         resizeMode="cover"
       />
