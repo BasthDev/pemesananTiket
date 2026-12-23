@@ -16,7 +16,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import MaskedViewRaw from '@react-native-masked-view/masked-view';
 import { TextInput as PaperTextInput } from 'react-native-paper';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthService } from '../services/auth.service';
@@ -98,10 +98,9 @@ export default function AuthScreen() {
   const [btnStates, setBtnStates] = useState<
     Record<'login' | 'register', MorphButtonState>
   >({ login: 'idle', register: 'idle' });
-  const insets = useSafeAreaInsets();
-  // Sheet fixed 50% tinggi layar. sheetMaxH = area tersedia yang
-  // menyusut saat keyboard muncul (KAV) — dipakai sebagai safety cap.
-  const [sheetMaxH, setSheetMaxH] = useState(0);
+  // Tinggi area pager diukur via onLayout — menyusut saat keyboard
+  // membuka (KAV). Login: hero 50% + sheet 50%. Register: full white.
+  const [pagerH, setPagerH] = useState(0);
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const loginScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const regScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -287,14 +286,10 @@ export default function AuthScreen() {
     }
   };
 
-  // Login: hero + sheet 50%. Register: full white tanpa hero —
-  // sheet memenuhi seluruh area visible (di bawah status bar).
-  const isRegister = page === 1;
-  const heroHeight = Math.round(windowHeight * 0.5);
-  const sheetHeight = isRegister ? windowHeight : Math.round(windowHeight * 0.5);
-  const sheetH = Math.min(sheetHeight, sheetMaxH > 0 ? sheetMaxH : sheetHeight);
-  const topInset = isRegister ? insets.top : 0;
-  const pagerHeight = Math.max(sheetH - insets.bottom - topInset, 160);
+  // Login: hero + sheet 50/50. Register: halaman putih penuh.
+  const pageH = pagerH > 0 ? pagerH : windowHeight;
+  const heroH = Math.round(pageH * 0.5);
+  const sheetH = pageH - heroH;
 
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.screen}>
@@ -309,85 +304,75 @@ export default function AuthScreen() {
           hero2.jpg dibungkus MaskedView dengan mask gradient:
           opaque di atas → transparan (opacity 0) di bawah,
           jadi fotonya benar-benar memudar dan bg.png di
-          belakangnya menyambung mulus ke area form. */}
-      <View style={[styles.heroContainer, { width: windowWidth, height: heroHeight }]}>
-        <Image
-          source={require('../../assets/images/bg.png')}
-          style={[styles.bgImage, { opacity: 0.2 }]}
-          resizeMode="cover"
-        />
-        <MaskedView
-          style={StyleSheet.absoluteFill}
-          maskElement={
-            <LinearGradient
-              colors={[
-                'rgba(0, 0, 0, 1)',
-                'rgba(0, 0, 0, 1)',
-                'rgba(0, 0, 0, 0.4)',
-                'rgba(0, 0, 0, 0)',
-              ]}
-              locations={[0, 0.5, 0.8, 1]}
-              style={StyleSheet.absoluteFill}
-            />
-          }
-        >
-          <Image
-            source={require('../../assets/hero2.jpg')}
-            style={styles.bgImage}
-            resizeMode="cover"
-          />
-        </MaskedView>
-      </View>
-
-      {/* Bottom sheet — tingginya mengikuti konten form dan menempel di
-          bawah layar. KAV level ini membuat sheet naik saat keyboard
-          muncul; sheetMaxH (onLayout) menyusut → pager ikut mengecil. */}
+          belakangnya menyambung mulus ke area form.
+          Dirender di dalam page login (bukan level atas). */}
+      {/* Dua halaman penuh dalam horizontal pager — transisi murni
+          slide kiri-kanan (bisa di-swipe). Login = hero + sheet,
+          register = full white. KAV level pager membuat kedua
+          halaman naik saat keyboard muncul. */}
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <View
           style={styles.flex}
-          onLayout={(e) => setSheetMaxH(e.nativeEvent.layout.height)}
+          onLayout={(e) => setPagerH(e.nativeEvent.layout.height)}
         >
-          {/* Spacer transparan — hero/bg tetap terlihat di atas sheet */}
-          <View style={styles.flex} />
-          <View
-            style={[
-              styles.sheet,
-              {
-                height: sheetH,
-                // Register full-bleed → tanpa sudut membulat & shadow
-                borderTopLeftRadius: isRegister ? 0 : 28,
-                borderTopRightRadius: isRegister ? 0 : 28,
-              },
-            ]}
+          <ScrollView
+            ref={pagerRef}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            onMomentumScrollEnd={handlePageChange}
+            keyboardShouldPersistTaps="handled"
+            style={styles.flex}
           >
-            {/* Register full-screen → butuh top inset (status bar);
-                login sheet di tengah layar → bottom saja */}
-            <SafeAreaView edges={isRegister ? ['top', 'bottom'] : ['bottom']}>
-              <View style={{ height: pagerHeight }}>
-                <ScrollView
-                  ref={pagerRef}
-                  horizontal
-                  scrollEnabled={false}
-                  showsHorizontalScrollIndicator={false}
-                  onMomentumScrollEnd={handlePageChange}
-                  keyboardShouldPersistTaps="handled"
-                  style={{ height: pagerHeight }}
+            {/* ===== Halaman Masuk — hero + sheet ===== */}
+            <View style={{ width: windowWidth, height: pageH }}>
+              {/* Gambar Hero — crossfade murni hero2.jpg → bg.png via
+                  MaskedView (opacity foto turun ke 0 di bawah) */}
+              <View style={[styles.heroContainer, { width: windowWidth, height: heroH }]}>
+                <Image
+                  source={require('../../assets/images/bg.png')}
+                  style={[styles.bgImage, { opacity: 0.2 }]}
+                  resizeMode="cover"
+                />
+                <MaskedView
+                  style={StyleSheet.absoluteFill}
+                  maskElement={
+                    <LinearGradient
+                      colors={[
+                        'rgba(0, 0, 0, 1)',
+                        'rgba(0, 0, 0, 1)',
+                        'rgba(0, 0, 0, 0.4)',
+                        'rgba(0, 0, 0, 0)',
+                      ]}
+                      locations={[0, 0.5, 0.8, 1]}
+                      style={StyleSheet.absoluteFill}
+                    />
+                  }
                 >
-              {/* Halaman Masuk */}
-              <View style={{ width: windowWidth, height: pagerHeight }}>
-                <ScrollView
-                  ref={loginScrollRef}
-                  contentContainerStyle={[
-                    styles.pageScroll,
-                    styles.pageScrollCenter,
-                  ]}
-                  keyboardShouldPersistTaps="handled"
-                  showsVerticalScrollIndicator={false}
-                  nestedScrollEnabled
-                >
+                  <Image
+                    source={require('../../assets/hero2.jpg')}
+                    style={styles.bgImage}
+                    resizeMode="cover"
+                  />
+                </MaskedView>
+              </View>
+
+              {/* Sheet form login — menempel di bawah, setengah layar */}
+              <View style={[styles.sheet, { height: sheetH }]}>
+                <SafeAreaView edges={['bottom']} style={styles.flex}>
+                  <ScrollView
+                    ref={loginScrollRef}
+                    contentContainerStyle={[
+                      styles.pageScroll,
+                      styles.pageScrollCenter,
+                    ]}
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                    nestedScrollEnabled
+                  >
                   {/* Satu judul display besar — logo badge disembunyikan,
                       kata NYX tetap jadi aksen brand */}
                   <Text style={styles.pageTitleBig}>
@@ -442,11 +427,20 @@ export default function AuthScreen() {
                       <Text style={styles.switchTextBold}>Daftar sekarang</Text>
                     </Text>
                   </Pressable>
-                </ScrollView>
+                  </ScrollView>
+                </SafeAreaView>
               </View>
+            </View>
 
-              {/* Halaman Daftar */}
-              <View style={{ width: windowWidth, height: pagerHeight }}>
+            {/* ===== Halaman Daftar — full white ===== */}
+            <View
+              style={{
+                width: windowWidth,
+                height: pageH,
+                backgroundColor: Colors.surfaceWhite,
+              }}
+            >
+              <SafeAreaView edges={['top', 'bottom']} style={styles.flex}>
                 <ScrollView
                   ref={regScrollRef}
                   contentContainerStyle={styles.pageScroll}
@@ -538,13 +532,11 @@ export default function AuthScreen() {
                     </Text>
                   </Pressable>
                 </ScrollView>
-              </View>
-            </ScrollView>
-              </View>
-            </SafeAreaView>
+              </SafeAreaView>
             </View>
-          </View>
-        </KeyboardAvoidingView>
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
     </LinearGradient>
   );
 }
@@ -554,6 +546,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sheet: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
     backgroundColor: Colors.surfaceWhite,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,

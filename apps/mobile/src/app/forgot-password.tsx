@@ -13,9 +13,8 @@ import { TextInput as PaperTextInput } from 'react-native-paper';
 import { router } from 'expo-router';
 import { AuthService } from '../services/auth.service';
 import { useHeader } from '../lib/header';
-import { Colors, FontSize, FontWeight, Radius } from '../lib/theme';
+import { Colors, FontSize } from '../lib/theme';
 import {
-  FadeSlideIn,
   HeaderBackButton,
   MorphingLoadingButton,
   showPopup,
@@ -79,40 +78,41 @@ export default function ForgotPasswordScreen() {
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
         >
-          <FadeSlideIn beginY={14}>
-            <View style={styles.card}>
-              <View style={styles.iconCircle}>
-                <Ionicons name="key-outline" size={30} color={Colors.primary} />
-              </View>
+          <View style={styles.iconCircle}>
+            <Ionicons name="key-outline" size={28} color={Colors.primary} />
+          </View>
 
-              <Text style={styles.heading}>Reset Password</Text>
-              <Text style={styles.desc}>
-                Masukkan email akun Anda. Kami akan mengirim kode OTP 6 digit
-                untuk verifikasi reset password.
-              </Text>
+          <Text style={styles.heading}>
+            Reset password <Text style={styles.brand}>NYX</Text>
+          </Text>
+          <Text style={styles.desc}>
+            Masukkan email akun Anda. Kami akan mengirim kode OTP 6 digit
+            untuk verifikasi reset password.
+          </Text>
 
-              <PaperTextInput
-                mode="outlined"
-                label="Email"
-                left={<PaperTextInput.Icon icon="email-outline" color={Colors.textSecondary} />}
-                value={email}
-                onChangeText={setEmail}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                outlineColor={Colors.borderLight}
-                activeOutlineColor={Colors.primary}
-                style={styles.input}
-              />
+          <View style={styles.form}>
+            <PaperTextInput
+              mode="outlined"
+              label="Email"
+              left={<PaperTextInput.Icon icon="email-outline" color={Colors.textSecondary} />}
+              value={email}
+              onChangeText={setEmail}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              outlineColor={Colors.borderLight}
+              activeOutlineColor={Colors.primary}
+              style={styles.input}
+            />
 
-              <MorphingLoadingButton
-                state={btnState}
-                idleText="Kirim Kode OTP"
-                successText="OTP Terkirim"
-                onPress={handleSubmit}
-                disabled={email.trim().length === 0}
-              />
-            </View>
-          </FadeSlideIn>
+            <MorphingLoadingButton
+              state={btnState}
+              idleText="Kirim Kode OTP"
+              successText="OTP Terkirim"
+              onPress={handleSubmit}
+              disabled={email.trim().length === 0}
+              style={{ marginTop: 8 }}
+            />
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </LinearGradient>
@@ -126,46 +126,41 @@ const styles = StyleSheet.create({
   scroll: {
     flexGrow: 1,
     justifyContent: 'center',
-    padding: 20,
-  },
-  card: {
-    backgroundColor: Colors.surfaceWhite,
-    borderRadius: Radius.xxl,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: Colors.borderCard,
-    shadowColor: Colors.textPrimary,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.06,
-    shadowRadius: 16,
-    elevation: 3,
-    alignItems: 'center',
+    paddingHorizontal: 24,
+    paddingVertical: 32,
   },
   iconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: Colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
+    alignSelf: 'center',
     marginBottom: 16,
   },
   heading: {
-    fontSize: FontSize.title,
-    fontWeight: FontWeight.semibold,
+    fontSize: 28,
+    fontWeight: '700',
     color: Colors.darkNavy,
-    marginBottom: 6,
+    textAlign: 'center',
+    letterSpacing: -0.5,
+    marginBottom: 8,
+  },
+  brand: {
+    color: Colors.primary,
   },
   desc: {
     fontSize: FontSize.lg,
     lineHeight: 20,
     color: Colors.textSecondary,
     textAlign: 'center',
-    marginBottom: 24,
+    marginBottom: 28,
+  },
+  form: {
+    gap: 12,
   },
   input: {
-    width: '100%',
     backgroundColor: Colors.surfaceWhite,
-    marginBottom: 20,
   },
 });
