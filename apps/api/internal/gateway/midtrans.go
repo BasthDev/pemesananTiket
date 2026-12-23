@@ -239,7 +239,7 @@ func SnapTokenFromURL(raw string) string {
 			return segs[i+1]
 		}
 	}
-	if len(segs) > 0 {
+	if len(segs) >= 2 {
 		return segs[len(segs)-1]
 	}
 	return ""
@@ -317,12 +317,11 @@ func (m *Midtrans) VerifySnapStatus(ctx context.Context, paymentURL string, n *N
 	if st.StatusCode != n.StatusCode || st.TransactionStatus != n.TransactionStatus {
 		return false, nil
 	}
-	if n.GrossAmount != "" && st.GrossAmount != "" {
-		gf, err1 := strconv.ParseFloat(n.GrossAmount, 64)
-		sf, err2 := strconv.ParseFloat(st.GrossAmount, 64)
-		if err1 == nil && err2 == nil && gf != sf {
-			return false, nil
-		}
+	// Gross amount wajib ada di kedua sisi dan sama nominalnya.
+	gf, err1 := strconv.ParseFloat(n.GrossAmount, 64)
+	sf, err2 := strconv.ParseFloat(st.GrossAmount, 64)
+	if err1 != nil || err2 != nil || int(gf) != int(sf) {
+		return false, nil
 	}
 	return true, nil
 }
@@ -363,16 +362,14 @@ func (m *Midtrans) VerifyNotification(ctx context.Context, n *Notification) (boo
 		return false, nil
 	}
 	// Status code & gross amount harus cocok — mencegah notifikasi palsu
-	// atau replay lintas transaksi.
+	// atau replay lintas transaksi. Nominal kosong/tidak valid = tolak.
 	if st.StatusCode != n.StatusCode || st.TransactionStatus != n.TransactionStatus {
 		return false, nil
 	}
-	if n.GrossAmount != "" && st.GrossAmount != "" {
-		gf, err1 := strconv.ParseFloat(n.GrossAmount, 64)
-		sf, err2 := strconv.ParseFloat(st.GrossAmount, 64)
-		if err1 == nil && err2 == nil && gf != sf {
-			return false, nil
-		}
+	gf, err1 := strconv.ParseFloat(n.GrossAmount, 64)
+	sf, err2 := strconv.ParseFloat(st.GrossAmount, 64)
+	if err1 != nil || err2 != nil || int(gf) != int(sf) {
+		return false, nil
 	}
 	return true, nil
 }

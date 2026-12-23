@@ -373,11 +373,12 @@ func (s *PaymentService) HandleNotification(ctx context.Context, n *gateway.Noti
 		return nil // sudah diproses — abaikan duplikat
 	}
 
-	// Anti-tamper: gross_amount di notifikasi harus cocok dengan tagihan server.
-	if gross, err := strconv.ParseFloat(n.GrossAmount, 64); err == nil {
-		if int(gross) != txRow.GrossAmount {
-			return errors.New("gross_amount tidak cocok")
-		}
+	// Anti-tamper: gross_amount WAJIB valid dan cocok dengan tagihan server.
+	// Notifikasi tanpa nominal (kosong/tidak parseable) ditolak — jangan
+	// pernah settle berdasarkan status saja.
+	gross, err := strconv.ParseFloat(n.GrossAmount, 64)
+	if err != nil || int(gross) != txRow.GrossAmount {
+		return errors.New("gross_amount tidak valid atau tidak cocok")
 	}
 
 	var channelID *string

@@ -27,11 +27,17 @@ type AuthUser struct {
 }
 
 var (
-	jwksMu    sync.RWMutex
-	jwksKeys  = map[string]*ecdsa.PublicKey{}
-	jwksExp   time.Time
-	jwksFetch sync.Mutex // singleflight — rotasi key tidak men-stampede endpoint JWKS
+	jwksMu       sync.RWMutex
+	jwksKeys     = map[string]*ecdsa.PublicKey{}
+	jwksExp      time.Time
+	jwksFetched  time.Time
+	jwksFetch    sync.Mutex // singleflight — rotasi key tidak men-stampede endpoint JWKS
 )
+
+// jwksRefetchMinInterval — kid tak dikenal tidak boleh memicu fetch JWKS
+// lebih sering dari ini (negative cache). Rotasi key legit tetap tertangani:
+// request pertama setelah interval memicu fetch ulang.
+const jwksRefetchMinInterval = 60 * time.Second
 
 func writeAuthError(w http.ResponseWriter, msg string) {
 	w.Header().Set("Content-Type", "application/json")
@@ -57,9 +63,15 @@ func getECKey(sbURL, kid string) (*ecdsa.PublicKey, error) {
 	jwksMu.RLock()
 	k, ok = jwksKeys[kid]
 	valid = time.Now().Before(jwksExp)
+	fresh := time.Since(jwksFetched) < jwksRefetchMinInterval
 	jwksMu.RUnlock()
 	if ok && valid {
 		return k, nil
+	}
+	// Negative cache: JWKS baru saja di-fetch dan kid tetap tidak dikenal —
+	// kemungkinan token forged/unknown-kid; jangan fetch lagi tiap request.
+	if valid && fresh {
+		return nil, errors.New("kid not found in jwks")
 	}
 
 	client := &http.Client{Timeout: 10 * time.Second}
@@ -99,6 +111,7 @@ func getECKey(sbURL, kid string) (*ecdsa.PublicKey, error) {
 		}
 	}
 	jwksExp = time.Now().Add(10 * time.Minute)
+	jwksFetched = time.Now()
 
 	k, ok = jwksKeys[kid]
 	if !ok {
@@ -108,6 +121,9 @@ func getECKey(sbURL, kid string) (*ecdsa.PublicKey, error) {
 }
 
 func SupabaseJWT(secret, sbURL string) func(http.Handler) http.Handler {
+	// Fail-closed: issuer & audience wajib cocok — token dari project
+	// Supabase lain atau audience non-user ditolak.
+	issuer := strings.TrimRight(sbURL, "/") + "/auth/v1"
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			h := r.Header.Get("Authorization")
@@ -123,10 +139,18 @@ func SupabaseJWT(secret, sbURL string) func(http.Handler) http.Handler {
 					return getECKey(sbURL, kid)
 				}
 				if _, ok := t.Method.(*jwt.SigningMethodHMAC); ok {
+					// HS256 hanya boleh bila secret benar-benar terkonfigurasi —
+					// secret kosong = siapa pun bisa forge token.
+					if secret == "" {
+						return nil, errors.New("jwt secret tidak terkonfigurasi")
+					}
 					return []byte(secret), nil
 				}
 				return nil, jwt.ErrSignatureInvalid
-			})
+			},
+				jwt.WithIssuer(issuer),
+				jwt.WithAudience("authenticated"),
+			)
 			if err != nil || !tok.Valid {
 				writeAuthError(w, "invalid token")
 				return
