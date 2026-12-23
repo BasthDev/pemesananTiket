@@ -10,16 +10,28 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius } from '../../lib/theme';
-import Animated, { useAnimatedScrollHandler } from 'react-native-reanimated';
+import Animated, {
+  runOnJS,
+  useAnimatedScrollHandler,
+  useSharedValue,
+} from 'react-native-reanimated';
 import { tabBarOnScroll } from '../../lib/tabBarScroll';
-import { BookingCard, FadeSlideIn, LoadingView } from '../../components/app-ui';
+import { delay } from '../../lib/utils';
+import { BookingCard, FadeSlideIn, LoadingView, RefreshOverlay } from '../../components/app-ui';
 import { BookingService, type Booking } from '../../services/booking.service';
 import { TripService } from '../../services/trip.service';
 
 export default function RiwayatScreen() {
+  const [pulling, setPulling] = useState(false);
+  const pullingSV = useSharedValue(false);
   const tabScrollHandler = useAnimatedScrollHandler({
     onScroll: (e) => {
       tabBarOnScroll(e.contentOffset.y);
+      const p = e.contentOffset.y < -10;
+      if (p !== pullingSV.value) {
+        pullingSV.value = p;
+        runOnJS(setPulling)(p);
+      }
     },
   });
 
@@ -52,7 +64,7 @@ export default function RiwayatScreen() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await load(true);
+      await Promise.all([load(true), delay(3000)]);
       setNow(Date.now());
     } finally {
       setRefreshing(false);
@@ -105,8 +117,8 @@ export default function RiwayatScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={[Colors.primary]}
-            tintColor={Colors.primary}
+            colors={['transparent']}
+            tintColor="transparent"
           />
         }
       >
@@ -137,6 +149,7 @@ export default function RiwayatScreen() {
           ))
         )}
       </Animated.ScrollView>
+      <RefreshOverlay visible={refreshing || pulling} />
     </LinearGradient>
   );
 }

@@ -1,5 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
@@ -11,8 +19,10 @@ import {
   FadeSlideIn,
   HeaderBackButton,
   LoadingView,
+  RefreshOverlay,
 } from '../../components/app-ui';
 import { PromotionService, type Promo } from '../../services/promotion.service';
+import { delay } from '../../lib/utils';
 
 // Ringkasan benefit + mode + stok dalam satu baris sub-judul kartu.
 function promoBadge(p: Promo): string {
@@ -38,6 +48,15 @@ export default function PromoListScreen() {
   const { ready, session } = useAuth();
   const [promos, setPromos] = useState<Promo[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [pulling, setPulling] = useState(false);
+
+  const handleScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const p = e.nativeEvent.contentOffset.y < -10;
+      setPulling((prev) => (prev === p ? prev : p));
+    },
+    [],
+  );
 
   useHeader({
     title: 'Promo',
@@ -70,7 +89,7 @@ export default function PromoListScreen() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await load(true);
+      await Promise.all([load(true), delay(3000)]);
     } finally {
       setRefreshing(false);
     }
@@ -87,25 +106,29 @@ export default function PromoListScreen() {
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={[Colors.primary]}
-            tintColor={Colors.primary}
+            colors={['transparent']}
+            tintColor="transparent"
           />
         }
       >
         {promos.length === 0 ? (
-          <View style={styles.empty}>
-            <View style={styles.emptyIcon}>
-              <Ionicons name="pricetag-outline" size={30} color={Colors.primary} />
+          <FadeSlideIn beginY={14} style={styles.emptyWrap}>
+            <View style={styles.empty}>
+              <View style={styles.emptyIcon}>
+                <Ionicons name="pricetag-outline" size={30} color={Colors.primary} />
+              </View>
+              <Text style={styles.emptyTitle}>Belum ada promo</Text>
+              <Text style={styles.emptySub}>
+                Promo terbaru akan tampil di sini saat tersedia
+              </Text>
             </View>
-            <Text style={styles.emptyTitle}>Belum ada promo</Text>
-            <Text style={styles.emptySub}>
-              Promo terbaru akan tampil di sini saat tersedia
-            </Text>
-          </View>
+          </FadeSlideIn>
         ) : (
           promos.map((promo, i) => (
             <FadeSlideIn key={promo.id} beginY={12} delay={Math.min(i, 6) * 50}>
@@ -122,6 +145,7 @@ export default function PromoListScreen() {
           ))
         )}
       </ScrollView>
+      <RefreshOverlay visible={refreshing || pulling} />
     </LinearGradient>
   );
 }
@@ -143,11 +167,12 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
     gap: 16,
   },
-  empty: {
-    flex: 1,
-    alignItems: 'center',
+  emptyWrap: {
+    flexGrow: 1,
     justifyContent: 'center',
-    paddingVertical: 60,
+  },
+  empty: {
+    alignItems: 'center',
   },
   emptyIcon: {
     width: 72,

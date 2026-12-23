@@ -32,6 +32,10 @@ export function parseIsoDate(isoDate: string | null | undefined): Date | null {
   return new Date(y, m - 1, d);
 }
 
+export function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /** Map Supabase/API/network errors to friendly Indonesian messages. */
 export function friendlyError(error: unknown, fallback?: string): string {
   const raw = error instanceof Error ? error.message : String(error ?? '');

@@ -3,6 +3,7 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
+import { StatusBar } from 'expo-status-bar';
 import { Colors, FontSize, FontWeight, Radius } from '../lib/theme';
 import FadeSlideIn from './FadeSlideIn';
 import FadeImage from './FadeImage';
@@ -36,6 +37,8 @@ export default function GradientHeader({
 
   return (
     <View style={styles.clip}>
+      {/* Gradient navy → icon status bar harus terang. */}
+      <StatusBar style="light" />
       <LinearGradient
         colors={Colors.headerGradient}
         start={{ x: 0, y: 0 }}

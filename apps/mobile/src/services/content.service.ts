@@ -54,21 +54,24 @@ async function cachedList<T>(
   key: string,
   persistKey: string,
   fetcher: () => Promise<T[]>,
+  force = false,
 ): Promise<T[]> {
   const mem = memCache.get(key) as CacheEntry<T[]> | undefined;
-  if (mem && Date.now() - mem.ts < MEM_TTL_MS) return mem.data;
+  if (!force && mem && Date.now() - mem.ts < MEM_TTL_MS) return mem.data;
 
-  const persisted = await readPersisted<T[]>(persistKey);
-  if (persisted && Date.now() - persisted.ts < PERSIST_TTL_MS) {
-    memCache.set(key, { ts: persisted.ts, data: persisted.data });
-    // SWR — tampilkan data lama, refresh diam-diam.
-    void fetcher()
-      .then((d) => {
-        memCache.set(key, { ts: Date.now(), data: d });
-        writePersisted(persistKey, d);
-      })
-      .catch(() => {});
-    return persisted.data;
+  if (!force) {
+    const persisted = await readPersisted<T[]>(persistKey);
+    if (persisted && Date.now() - persisted.ts < PERSIST_TTL_MS) {
+      memCache.set(key, { ts: persisted.ts, data: persisted.data });
+      // SWR — tampilkan data lama, refresh diam-diam.
+      void fetcher()
+        .then((d) => {
+          memCache.set(key, { ts: Date.now(), data: d });
+          writePersisted(persistKey, d);
+        })
+        .catch(() => {});
+      return persisted.data;
+    }
   }
 
   const p = inflight.get(key) as Promise<T[]> | undefined;
@@ -86,19 +89,28 @@ async function cachedList<T>(
 }
 
 export const ContentService = {
-  getBanners(): Promise<Banner[]> {
-    return cachedList<Banner>('banners', 'banners', () =>
-      apiRequest<{ banners: Banner[] }>('/banners').then((r) => r.banners ?? []),
+  getBanners(force = false): Promise<Banner[]> {
+    return cachedList<Banner>(
+      'banners',
+      'banners',
+      () => apiRequest<{ banners: Banner[] }>('/banners').then((r) => r.banners ?? []),
+      force,
     );
   },
-  getPorts(): Promise<Port[]> {
-    return cachedList<Port>('ports', 'ports', () =>
-      apiRequest<{ ports: Port[] }>('/ports').then((r) => r.ports ?? []),
+  getPorts(force = false): Promise<Port[]> {
+    return cachedList<Port>(
+      'ports',
+      'ports',
+      () => apiRequest<{ ports: Port[] }>('/ports').then((r) => r.ports ?? []),
+      force,
     );
   },
-  getVessels(): Promise<Vessel[]> {
-    return cachedList<Vessel>('vessels', 'vessels', () =>
-      apiRequest<{ vessels: Vessel[] }>('/vessels').then((r) => r.vessels ?? []),
+  getVessels(force = false): Promise<Vessel[]> {
+    return cachedList<Vessel>(
+      'vessels',
+      'vessels',
+      () => apiRequest<{ vessels: Vessel[] }>('/vessels').then((r) => r.vessels ?? []),
+      force,
     );
   },
 };

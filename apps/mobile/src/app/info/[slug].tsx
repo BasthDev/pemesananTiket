@@ -161,15 +161,17 @@ function CouponScreen() {
         showsVerticalScrollIndicator={false}
       >
         {items.length === 0 ? (
-          <View style={styles.empty}>
-            <View style={styles.emptyIcon}>
-              <Ionicons name="pricetag-outline" size={30} color={Colors.primary} />
+          <FadeSlideIn beginY={14} style={styles.emptyWrap}>
+            <View style={styles.empty}>
+              <View style={styles.emptyIcon}>
+                <Ionicons name="pricetag-outline" size={30} color={Colors.primary} />
+              </View>
+              <Text style={styles.emptyTitle}>Belum ada kupon</Text>
+              <Text style={styles.emptyDesc}>
+                Tukar poin member menjadi kupon tiket gratis lewat halaman Promo
+              </Text>
             </View>
-            <Text style={styles.emptyTitle}>Belum ada kupon</Text>
-            <Text style={styles.emptyDesc}>
-              Tukar poin member menjadi kupon tiket gratis lewat halaman Promo
-            </Text>
-          </View>
+          </FadeSlideIn>
         ) : (
           <>
             {usableCount > 0 ? (
@@ -236,17 +238,21 @@ export default function InfoScreen() {
         showsVerticalScrollIndicator={false}
       >
         {!page ? (
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>Halaman tidak ditemukan</Text>
-          </View>
-        ) : page.empty ? (
-          <View style={styles.empty}>
-            <View style={styles.emptyIcon}>
-              <Ionicons name={page.empty.icon} size={30} color={Colors.primary} />
+          <FadeSlideIn beginY={14} style={styles.emptyWrap}>
+            <View style={styles.empty}>
+              <Text style={styles.emptyTitle}>Halaman tidak ditemukan</Text>
             </View>
-            <Text style={styles.emptyTitle}>{page.empty.title}</Text>
-            <Text style={styles.emptyDesc}>{page.empty.desc}</Text>
-          </View>
+          </FadeSlideIn>
+        ) : page.empty ? (
+          <FadeSlideIn beginY={14} style={styles.emptyWrap}>
+            <View style={styles.empty}>
+              <View style={styles.emptyIcon}>
+                <Ionicons name={page.empty.icon} size={30} color={Colors.primary} />
+              </View>
+              <Text style={styles.emptyTitle}>{page.empty.title}</Text>
+              <Text style={styles.emptyDesc}>{page.empty.desc}</Text>
+            </View>
+          </FadeSlideIn>
         ) : (
           <>
             {page.blocks?.map((block, i) => (
@@ -285,6 +291,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.backgroundLight,
   },
   scroll: {
+    flexGrow: 1,
     padding: 20,
     paddingTop: 64,
     paddingBottom: 40,
@@ -308,9 +315,12 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     color: Colors.textPrimary,
   },
+  emptyWrap: {
+    flexGrow: 1,
+    justifyContent: 'center',
+  },
   empty: {
     alignItems: 'center',
-    paddingTop: 80,
   },
   emptyIcon: {
     width: 72,
@@ -322,13 +332,13 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   emptyTitle: {
-    fontSize: FontSize.xxl,
+    fontSize: FontSize.title,
     fontWeight: FontWeight.semibold,
     color: Colors.darkNavy,
     marginBottom: 6,
   },
   emptyDesc: {
-    fontSize: FontSize.md,
+    fontSize: FontSize.lg,
     color: Colors.textSecondary,
     textAlign: 'center',
     lineHeight: 20,

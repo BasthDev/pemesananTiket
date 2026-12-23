@@ -1,18 +1,36 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useAuth } from '../lib/auth';
 import { useHeader } from '../lib/header';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../lib/theme';
-import { FadeSlideIn, HeaderBackButton, LoadingView } from '../components/app-ui';
+import { FadeSlideIn, HeaderBackButton, LoadingView, RefreshOverlay } from '../components/app-ui';
+import { delay } from '../lib/utils';
 import { ContentService, type Port } from '../services/content.service';
 
 export default function DestinationsScreen() {
   const { ready, session } = useAuth();
   const [ports, setPorts] = useState<Port[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [pulling, setPulling] = useState(false);
+
+  const handleScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const p = e.nativeEvent.contentOffset.y < -10;
+      setPulling((prev) => (prev === p ? prev : p));
+    },
+    [],
+  );
 
   useHeader({
     title: 'Destinasi',
@@ -26,9 +44,9 @@ export default function DestinationsScreen() {
     }
   }, [ready, session]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     try {
-      setPorts(await ContentService.getPorts());
+      setPorts(await ContentService.getPorts(force));
     } catch {
       setPorts((prev) => prev ?? []);
     }
@@ -43,7 +61,7 @@ export default function DestinationsScreen() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await load();
+      await Promise.all([load(true), delay(3000)]);
     } finally {
       setRefreshing(false);
     }
@@ -58,12 +76,14 @@ export default function DestinationsScreen() {
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={[Colors.primary]}
-            tintColor={Colors.primary}
+            colors={['transparent']}
+            tintColor="transparent"
           />
         }
       >
@@ -101,6 +121,7 @@ export default function DestinationsScreen() {
           ))
         )}
       </ScrollView>
+      <RefreshOverlay visible={refreshing || pulling} />
     </LinearGradient>
   );
 }

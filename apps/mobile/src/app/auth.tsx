@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { StatusBar } from 'expo-status-bar';
 import MaskedViewRaw from '@react-native-masked-view/masked-view';
 import { TextInput as PaperTextInput } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -301,6 +302,8 @@ export default function AuthScreen() {
 
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.screen}>
+      {/* Layar auth tanpa gradient header → icon status bar tetap dark. */}
+      <StatusBar style="dark" />
       {/* Tekstur background asli (bg.png) full-screen di belakang hero —
           area di bawah hero tidak lagi putih polos */}
       <Image

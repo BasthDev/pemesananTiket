@@ -1,12 +1,21 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useAuth } from '../lib/auth';
 import { useHeader } from '../lib/header';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../lib/theme';
-import { FadeSlideIn, HeaderBackButton, LoadingView } from '../components/app-ui';
+import { FadeSlideIn, HeaderBackButton, LoadingView, RefreshOverlay } from '../components/app-ui';
+import { delay } from '../lib/utils';
 import { ContentService, type Vessel, type VesselType } from '../services/content.service';
 
 const TYPE_LABEL: Record<VesselType, string> = {
@@ -20,6 +29,15 @@ export default function FleetScreen() {
   const { ready, session } = useAuth();
   const [vessels, setVessels] = useState<Vessel[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [pulling, setPulling] = useState(false);
+
+  const handleScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const p = e.nativeEvent.contentOffset.y < -10;
+      setPulling((prev) => (prev === p ? prev : p));
+    },
+    [],
+  );
 
   useHeader({
     title: 'Armada',
@@ -33,9 +51,9 @@ export default function FleetScreen() {
     }
   }, [ready, session]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     try {
-      setVessels(await ContentService.getVessels());
+      setVessels(await ContentService.getVessels(force));
     } catch {
       setVessels((prev) => prev ?? []);
     }
@@ -50,7 +68,7 @@ export default function FleetScreen() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await load();
+      await Promise.all([load(true), delay(3000)]);
     } finally {
       setRefreshing(false);
     }
@@ -65,12 +83,14 @@ export default function FleetScreen() {
       <ScrollView
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={[Colors.primary]}
-            tintColor={Colors.primary}
+            colors={['transparent']}
+            tintColor="transparent"
           />
         }
       >
@@ -133,6 +153,7 @@ export default function FleetScreen() {
           ))
         )}
       </ScrollView>
+      <RefreshOverlay visible={refreshing || pulling} />
     </LinearGradient>
   );
 }

@@ -15,8 +15,13 @@ import { useAuth } from '../../lib/auth';
 import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
 import { formatIDR } from '../../lib/trips';
-import Animated, { useAnimatedScrollHandler } from 'react-native-reanimated';
+import Animated, {
+  runOnJS,
+  useAnimatedScrollHandler,
+  useSharedValue,
+} from 'react-native-reanimated';
 import { tabBarOnScroll } from '../../lib/tabBarScroll';
+import { delay } from '../../lib/utils';
 import {
   BannerCard,
   BookingCard,
@@ -27,6 +32,7 @@ import {
   SectionTitle,
   showPopup,
   LoadingView,
+  RefreshOverlay,
   ScrollFadeHint,
   SnapCardSlider,
 } from '../../components/app-ui';
@@ -41,9 +47,16 @@ import { TripService, type FerryRoute } from '../../services/trip.service';
 import { ContentService, type Banner } from '../../services/content.service';
 
 export default function HomeScreen() {
+  const [pulling, setPulling] = useState(false);
+  const pullingSV = useSharedValue(false);
   const tabScrollHandler = useAnimatedScrollHandler({
     onScroll: (e) => {
       tabBarOnScroll(e.contentOffset.y);
+      const p = e.contentOffset.y < -10;
+      if (p !== pullingSV.value) {
+        pullingSV.value = p;
+        runOnJS(setPulling)(p);
+      }
     },
   });
 
@@ -59,14 +72,14 @@ export default function HomeScreen() {
   const [now, setNow] = useState(() => Date.now());
   const isFocused = useIsFocused();
 
-  const loadHomeData = useCallback(async (forceRoutes = false) => {
+  const loadHomeData = useCallback(async (force = false) => {
     const [promoRes, bannerRes, pointsRes, redRes, bookingRes, routeRes] = await Promise.allSettled([
       PromotionService.list(),
-      ContentService.getBanners(),
+      ContentService.getBanners(force),
       PointsService.getMyPoints(),
       PromotionService.myRedemptions(),
       BookingService.listMine(),
-      TripService.getRoutes({ force: forceRoutes }),
+      TripService.getRoutes({ force }),
     ]);
 
     if (promoRes.status === 'fulfilled') setPromos(promoRes.value);
@@ -135,16 +148,21 @@ export default function HomeScreen() {
     setRefreshing(true);
     PromotionService.invalidate();
     try {
-      const next = await refreshProfile();
-      await loadHomeData(true);
-      setNow(Date.now());
-      if (!next) {
-        showPopup({
-          type: 'error',
-          title: 'Gagal memuat data',
-          message: 'Tidak dapat menyegarkan profil dari server.',
-        });
-      }
+      await Promise.all([
+        (async () => {
+          const next = await refreshProfile();
+          await loadHomeData(true);
+          setNow(Date.now());
+          if (!next) {
+            showPopup({
+              type: 'error',
+              title: 'Gagal memuat data',
+              message: 'Tidak dapat menyegarkan profil dari server.',
+            });
+          }
+        })(),
+        delay(3000),
+      ]);
     } finally {
       setRefreshing(false);
     }
@@ -259,8 +277,8 @@ export default function HomeScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={[Colors.primary]}
-            tintColor={Colors.primary}
+            colors={['transparent']}
+            tintColor="transparent"
           />
         }
       >
@@ -499,6 +517,7 @@ export default function HomeScreen() {
         onConfirm={handleLogout}
         onCancel={() => setShowLogoutConfirm(false)}
       />
+      <RefreshOverlay visible={refreshing || pulling} />
     </LinearGradient>
   );
 }

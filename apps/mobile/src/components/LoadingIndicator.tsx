@@ -146,8 +146,9 @@ export function SketchSpinner({
 }) {
     const wave1 = useSharedValue(0);
     const wave2 = useSharedValue(0);
-    const bob = useSharedValue(0);
-    const tilt = useSharedValue(0);
+    // Fase 0→1 linear; sin() di worklet menghasilkan gerak sinusoidal
+    // kontinu — kecepatan tidak pernah nol di titik balik (tidak "jedug").
+    const phase = useSharedValue(0);
 
     const width = size;
     const waveHeight = Math.round(size * 0.36);
@@ -176,19 +177,8 @@ export function SketchSpinner({
             -1,
             false
         );
-        bob.value = withRepeat(
-            withSequence(
-                withTiming(-2.5, { duration: 850, easing: Easing.inOut(Easing.sin) }),
-                withTiming(2.5, { duration: 850, easing: Easing.inOut(Easing.sin) })
-            ),
-            -1,
-            false
-        );
-        tilt.value = withRepeat(
-            withSequence(
-                withTiming(-5, { duration: 950, easing: Easing.inOut(Easing.sin) }),
-                withTiming(5, { duration: 950, easing: Easing.inOut(Easing.sin) })
-            ),
+        phase.value = withRepeat(
+            withTiming(1, { duration: 2000, easing: Easing.linear }),
             -1,
             false
         );
@@ -196,10 +186,9 @@ export function SketchSpinner({
         return () => {
             cancelAnimation(wave1);
             cancelAnimation(wave2);
-            cancelAnimation(bob);
-            cancelAnimation(tilt);
+            cancelAnimation(phase);
         };
-    }, [width, wave1, wave2, bob, tilt]);
+    }, [width, wave1, wave2, phase]);
 
     const wave1Style = useAnimatedStyle(() => ({
         transform: [{ translateX: wave1.value }],
@@ -207,9 +196,17 @@ export function SketchSpinner({
     const wave2Style = useAnimatedStyle(() => ({
         transform: [{ translateX: wave2.value }],
     }));
-    const shipStyle = useAnimatedStyle(() => ({
-        transform: [{ translateY: bob.value }, { rotate: `${tilt.value}deg` }],
-    }));
+    const shipStyle = useAnimatedStyle(() => {
+        const t = phase.value * Math.PI * 2;
+        return {
+            transform: [
+                { translateY: Math.sin(t) * -2.5 },
+                // Tilt sedikit mendahului bob — seperti kapal yang
+                // rocking mengikuti gelombang, bukan gerakan mekanis.
+                { rotate: `${Math.sin(t - 0.9) * 4}deg` },
+            ],
+        };
+    });
 
     return (
         <View style={[styles.inlineContainer, { width, height: totalHeight }]}>
@@ -307,8 +304,7 @@ export function SplashOceanScene({
 
     const wave1 = useSharedValue(0);
     const wave2 = useSharedValue(0);
-    const bob = useSharedValue(0);
-    const tilt = useSharedValue(0);
+    const phase = useSharedValue(0);
     const sunPulse = useSharedValue(1);
     const cloud1X = useSharedValue(-120);
     const cloud2X = useSharedValue(screenWidth * 0.35);
@@ -337,19 +333,8 @@ export function SplashOceanScene({
             -1,
             false
         );
-        bob.value = withRepeat(
-            withSequence(
-                withTiming(-7, { duration: 1200, easing: Easing.inOut(Easing.sin) }),
-                withTiming(7, { duration: 1200, easing: Easing.inOut(Easing.sin) })
-            ),
-            -1,
-            false
-        );
-        tilt.value = withRepeat(
-            withSequence(
-                withTiming(-5, { duration: 1350, easing: Easing.inOut(Easing.sin) }),
-                withTiming(5, { duration: 1350, easing: Easing.inOut(Easing.sin) })
-            ),
+        phase.value = withRepeat(
+            withTiming(1, { duration: 2400, easing: Easing.linear }),
             -1,
             false
         );
@@ -379,13 +364,12 @@ export function SplashOceanScene({
         return () => {
             cancelAnimation(wave1);
             cancelAnimation(wave2);
-            cancelAnimation(bob);
-            cancelAnimation(tilt);
+            cancelAnimation(phase);
             cancelAnimation(sunPulse);
             cancelAnimation(cloud1X);
             cancelAnimation(cloud2X);
         };
-    }, [screenWidth, wave1, wave2, bob, tilt, sunPulse, cloud1X, cloud2X]);
+    }, [screenWidth, wave1, wave2, phase, sunPulse, cloud1X, cloud2X]);
 
     const wave1Style = useAnimatedStyle(() => ({
         transform: [{ translateX: wave1.value }],
@@ -393,9 +377,15 @@ export function SplashOceanScene({
     const wave2Style = useAnimatedStyle(() => ({
         transform: [{ translateX: wave2.value }],
     }));
-    const shipStyle = useAnimatedStyle(() => ({
-        transform: [{ translateY: bob.value }, { rotate: `${tilt.value}deg` }],
-    }));
+    const shipStyle = useAnimatedStyle(() => {
+        const t = phase.value * Math.PI * 2;
+        return {
+            transform: [
+                { translateY: Math.sin(t) * 7 },
+                { rotate: `${Math.sin(t - 0.9) * 5}deg` },
+            ],
+        };
+    });
     const sunHaloStyle = useAnimatedStyle(() => ({
         transform: [{ scale: sunPulse.value }],
     }));
