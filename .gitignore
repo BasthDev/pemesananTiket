@@ -4,3 +4,10 @@ dist
 .env.local
 nyx-api*
 .expo/
+
+# stress test artifacts
+stress-results.json
+stress-retest-results.json
+stress-run.log
+stress_token.txt
+apps/api/tmpdb.exe

@@ -184,6 +184,10 @@ func (s *PromotionService) validatePromoInput(in *domain.PromoInput, creating bo
 	if in.RedeemMode != "points" && in.RedeemMode != "claim" {
 		return ErrInvalidInput
 	}
+	// trip_types NOT NULL di DB — default ke semua tipe bila tidak diisi.
+	if in.TripTypes == nil {
+		in.TripTypes = []string{"oneway", "roundtrip"}
+	}
 	if in.RedeemMode == "points" && len(in.PointCosts) == 0 {
 		return ErrInvalidInput
 	}

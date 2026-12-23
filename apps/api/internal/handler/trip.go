@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"nyx-project/api/internal/domain"
 	"nyx-project/api/internal/middleware"
 	"nyx-project/api/internal/service"
@@ -47,6 +48,13 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		errors.Is(err, service.ErrAdjustmentOpen):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
+		// Path param non-UUID (misroute / injection attempt) — postgres
+		// melempar 22P02; jangan bocorkan SQLSTATE ke client.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "22P02" {
+			writeError(w, http.StatusBadRequest, "id tidak valid")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 	}
 }

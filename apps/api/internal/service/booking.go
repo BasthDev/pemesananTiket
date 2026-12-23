@@ -144,6 +144,9 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 	if (in.ReturnSailingID == nil) != (in.ReturnDepartureDate == nil) {
 		return nil, ErrInvalidInput
 	}
+	if in.TripType == "roundtrip" && in.ReturnSailingID == nil {
+		return nil, ErrInvalidInput
+	}
 	var retDate time.Time
 	if in.ReturnDepartureDate != nil {
 		if in.TripType != "roundtrip" {
