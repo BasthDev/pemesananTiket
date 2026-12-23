@@ -15,7 +15,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import MaskedViewRaw from '@react-native-masked-view/masked-view';
 import { TextInput as PaperTextInput } from 'react-native-paper';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthService } from '../services/auth.service';
@@ -79,8 +79,25 @@ export default function AuthScreen() {
   const [btnStates, setBtnStates] = useState<
     Record<'login' | 'register', MorphButtonState>
   >({ login: 'idle', register: 'idle' });
-  const [pagerHeight, setPagerHeight] = useState(0);
+  const insets = useSafeAreaInsets();
+  // Sheet bottom-anchored: tingginya mengikuti konten form.
+  // pageHeights = tinggi konten tiap halaman (diukur onLayout),
+  // sheetMaxH = tinggi area tersedia (diukur KAV — menyusut saat
+  // keyboard muncul), pagerHeight = min(konten, tersedia).
+  const [pageHeights, setPageHeights] = useState<[number, number]>([0, 0]);
+  const [sheetMaxH, setSheetMaxH] = useState(0);
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  const measurePage =
+    (idx: 0 | 1) => (e: { nativeEvent: { layout: { height: number } } }) => {
+      const h = e.nativeEvent.layout.height;
+      setPageHeights((prev) => {
+        if (prev[idx] === h) return prev;
+        const next: [number, number] = [prev[0], prev[1]];
+        next[idx] = h;
+        return next;
+      });
+    };
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -261,6 +278,15 @@ export default function AuthScreen() {
   const heroHeight = Math.round(windowHeight * 0.5);
   const SHEET_OVERLAP = 32;
 
+  // Tinggi pager = tinggi konten form, dibatasi ruang tersedia
+  // (menyusut otomatis saat keyboard membuka lewat sheetMaxH).
+  const contentH = Math.max(pageHeights[0], pageHeights[1]) + 64;
+  const availH =
+    (sheetMaxH > 0 ? sheetMaxH : windowHeight - heroHeight + SHEET_OVERLAP) -
+    insets.bottom -
+    16;
+  const pagerHeight = Math.min(Math.max(contentH, 120), Math.max(availH, 160));
+
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.screen}>
       {/* Tekstur background asli (bg.png) full-screen di belakang hero —
@@ -304,33 +330,37 @@ export default function AuthScreen() {
         </MaskedView>
       </View>
 
-      {/* Bottom sheet — sudut atas membulat, overlap ke hero.
-          Gambar hero tetap terlihat di belakang sheet. */}
-      <View
-        style={[
-          styles.sheet,
-          { marginTop: heroHeight - SHEET_OVERLAP },
-        ]}
+      {/* Bottom sheet — tingginya mengikuti konten form dan menempel di
+          bawah layar. KAV level ini membuat sheet naik saat keyboard
+          muncul; sheetMaxH (onLayout) menyusut → pager ikut mengecil. */}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-      {/* Sheet sudah berada di bawah status bar — cukup bottom inset */}
-      <SafeAreaView style={styles.flex} edges={['bottom']}>
-        <KeyboardAvoidingView
+        <View
           style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          onLayout={(e) => setSheetMaxH(e.nativeEvent.layout.height)}
         >
+          {/* Spacer transparan — hero/bg tetap terlihat di atas sheet */}
+          <View style={styles.flex} />
           <View
-            style={styles.pager}
-            onLayout={(e) => setPagerHeight(e.nativeEvent.layout.height)}
+            style={[
+              styles.sheet,
+              sheetMaxH > 0 ? { maxHeight: sheetMaxH } : null,
+            ]}
           >
-            <ScrollView
-              ref={pagerRef}
-              horizontal
-              scrollEnabled={false}
-              showsHorizontalScrollIndicator={false}
-              onMomentumScrollEnd={handlePageChange}
-              keyboardShouldPersistTaps="handled"
-              style={{ height: pagerHeight }}
-            >
+            {/* Sheet sudah di bawah status bar — cukup bottom inset */}
+            <SafeAreaView edges={['bottom']}>
+              <View style={{ height: pagerHeight }}>
+                <ScrollView
+                  ref={pagerRef}
+                  horizontal
+                  scrollEnabled={false}
+                  showsHorizontalScrollIndicator={false}
+                  onMomentumScrollEnd={handlePageChange}
+                  keyboardShouldPersistTaps="handled"
+                  style={{ height: pagerHeight }}
+                >
               {/* Halaman Masuk */}
               <View style={{ width: windowWidth, height: pagerHeight }}>
                 <ScrollView
@@ -342,6 +372,7 @@ export default function AuthScreen() {
                   showsVerticalScrollIndicator={false}
                   nestedScrollEnabled
                 >
+                  <View onLayout={measurePage(0)}>
                   {/* Satu judul display besar — logo badge disembunyikan,
                       kata NYX tetap jadi aksen brand */}
                   <Text style={styles.pageTitleBig}>
@@ -386,6 +417,7 @@ export default function AuthScreen() {
                       <Text style={styles.switchTextBold}>Daftar sekarang</Text>
                     </Text>
                   </Pressable>
+                  </View>
                 </ScrollView>
               </View>
 
@@ -397,6 +429,7 @@ export default function AuthScreen() {
                   showsVerticalScrollIndicator={false}
                   nestedScrollEnabled
                 >
+                  <View onLayout={measurePage(1)}>
                   <Text style={styles.pageTitleBig}>
                     Buat akun di <Text style={styles.pageTitleBrand}>NYX</Text>
                   </Text>
@@ -474,13 +507,15 @@ export default function AuthScreen() {
                       <Text style={styles.switchTextBold}>Masuk</Text>
                     </Text>
                   </Pressable>
+                  </View>
                 </ScrollView>
               </View>
             </ScrollView>
+              </View>
+            </SafeAreaView>
+            </View>
           </View>
         </KeyboardAvoidingView>
-      </SafeAreaView>
-      </View>
     </LinearGradient>
   );
 }
@@ -489,11 +524,7 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
-  pager: {
-    flex: 1,
-  },
   sheet: {
-    flex: 1,
     backgroundColor: Colors.surfaceWhite,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
