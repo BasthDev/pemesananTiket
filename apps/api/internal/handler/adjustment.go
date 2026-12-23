@@ -18,12 +18,12 @@ func NewAdjustmentHandler(svc *service.AdjustmentService) *AdjustmentHandler {
 
 // Quote body: {"type":"refund"|"reschedule"|"upgrade", ...fields target}.
 type quoteRequest struct {
-	Type                   string  `json:"type"`
-	SailingID              string  `json:"sailing_id"`
-	DepartureDate          string  `json:"departure_date"`
-	ReturnSailingID        *string `json:"return_sailing_id"`
-	ReturnDepartureDate    *string `json:"return_departure_date"`
-	Class                  string  `json:"class"`
+	Type                string  `json:"type"`
+	SailingID           string  `json:"sailing_id"`
+	DepartureDate       string  `json:"departure_date"`
+	ReturnSailingID     *string `json:"return_sailing_id"`
+	ReturnDepartureDate *string `json:"return_departure_date"`
+	Class               string  `json:"class"`
 }
 
 func (h *AdjustmentHandler) Quote(w http.ResponseWriter, r *http.Request) {

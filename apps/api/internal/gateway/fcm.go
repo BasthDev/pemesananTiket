@@ -24,10 +24,10 @@ type FCM struct {
 	clientEmail string
 	privateKey  string
 
-	mu        sync.Mutex
-	token     string
-	tokenExp  time.Time
-	http      *http.Client
+	mu       sync.Mutex
+	token    string
+	tokenExp time.Time
+	http     *http.Client
 }
 
 func NewFCM(projectID, clientEmail, privateKey string) *FCM {

@@ -49,8 +49,8 @@ type Booking struct {
 	ChangeCount    int        `json:"change_count"`
 	LastChangeType string     `json:"last_change_type,omitempty"`
 	LastChangeAt   *time.Time `json:"last_change_at,omitempty"`
-	CreatedAt           time.Time     `json:"created_at"`
-	UpdatedAt           time.Time     `json:"updated_at"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
 type HoldBookingInput struct {
@@ -61,8 +61,8 @@ type HoldBookingInput struct {
 	Passengers    []Passenger `json:"passengers"`
 	// Qty opsional: bila dikirim harus integer > 0 dan sama dengan
 	// len(passengers). Server selalu menurunkan qty dari passengers.
-	Qty           *int        `json:"qty"`
-	RedemptionID  *string     `json:"redemption_id"`
+	Qty          *int    `json:"qty"`
+	RedemptionID *string `json:"redemption_id"`
 	// Return leg (roundtrip only). Both must be set together.
 	ReturnSailingID     *string `json:"return_sailing_id"`
 	ReturnDepartureDate *string `json:"return_departure_date"`
@@ -71,26 +71,26 @@ type HoldBookingInput struct {
 // PaymentTransaction mencatat satu attempt pembayaran via gateway.
 // order_id = id transaksi ini (uuid), unik per attempt — aman untuk retry.
 type PaymentTransaction struct {
-	ID              string          `json:"id"`
-	BookingID       string          `json:"booking_id"`
-	UserID          string          `json:"user_id"`
-	OrderID         string          `json:"order_id"`
-	Method          string          `json:"method"`
-	ChannelOrderID  *string         `json:"channel_order_id"`
-	GrossAmount     int             `json:"gross_amount"`
-	FeeAmount       int             `json:"fee_amount"`
-	Status          string          `json:"status"` // pending|paid|failed|expired|refunded|refund_required
-	PaymentURL      *string         `json:"payment_url"`
-	AdjustmentID    *string         `json:"adjustment_id,omitempty"` // charge selisih adjustment
-	RefundedAmount  int             `json:"refunded_amount"`
+	ID             string  `json:"id"`
+	BookingID      string  `json:"booking_id"`
+	UserID         string  `json:"user_id"`
+	OrderID        string  `json:"order_id"`
+	Method         string  `json:"method"`
+	ChannelOrderID *string `json:"channel_order_id"`
+	GrossAmount    int     `json:"gross_amount"`
+	FeeAmount      int     `json:"fee_amount"`
+	Status         string  `json:"status"` // pending|paid|failed|expired|refunded|refund_required
+	PaymentURL     *string `json:"payment_url"`
+	AdjustmentID   *string `json:"adjustment_id,omitempty"` // charge selisih adjustment
+	RefundedAmount int     `json:"refunded_amount"`
 	// RefundPendingAmount: nominal yang sedang diupayakan saat status
 	// 'refund_required' — retry wajib memakai nominal ini (bukan sisa
 	// refundable) supaya refund_key identik dengan percobaan awal.
-	RefundPendingAmount *int          `json:"refund_pending_amount,omitempty"`
-	GatewayResponse json.RawMessage `json:"gateway_response"`
-	PaidAt          *time.Time      `json:"paid_at"`
-	CreatedAt       time.Time       `json:"created_at"`
-	UpdatedAt       time.Time       `json:"updated_at"`
+	RefundPendingAmount *int            `json:"refund_pending_amount,omitempty"`
+	GatewayResponse     json.RawMessage `json:"gateway_response"`
+	PaidAt              *time.Time      `json:"paid_at"`
+	CreatedAt           time.Time       `json:"created_at"`
+	UpdatedAt           time.Time       `json:"updated_at"`
 }
 
 func ParsePassengers(raw json.RawMessage) ([]Passenger, error) {

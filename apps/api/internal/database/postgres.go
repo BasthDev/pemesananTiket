@@ -22,7 +22,7 @@ type slowQueryTracer struct {
 type queryStartKey struct{}
 
 type queryStart struct {
-	at time.Time
+	at  time.Time
 	sql string
 }
 

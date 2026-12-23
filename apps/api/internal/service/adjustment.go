@@ -21,23 +21,23 @@ const changeCutoff = 6 * time.Hour
 
 var (
 	ErrAdjustmentOpen   = errors.New("masih ada perubahan tiket yang belum selesai")
-	ErrChangeDeadline  = errors.New("perubahan tiket hanya bisa sebelum H-6 keberangkatan")
+	ErrChangeDeadline   = errors.New("perubahan tiket hanya bisa sebelum H-6 keberangkatan")
 	ErrVoucherClassLock = errors.New("kelas tiket promo tidak dapat diubah")
 )
 
 type AdjustmentService struct {
-	db           *pgxpool.Pool
-	bookings     *repository.BookingRepository
-	trips        *repository.TripRepository
-	promos       *repository.PromotionRepository
-	points       *repository.PointsRepository
-	payments     *repository.PaymentRepository
-	adjustments  *repository.AdjustmentRepository
-	bookingSvc   *BookingService
-	gw           gateway.Gateway
-	refunder     gateway.Refunder
-	profiles     *repository.ProfileRepository
-	notifier     *NotificationService
+	db          *pgxpool.Pool
+	bookings    *repository.BookingRepository
+	trips       *repository.TripRepository
+	promos      *repository.PromotionRepository
+	points      *repository.PointsRepository
+	payments    *repository.PaymentRepository
+	adjustments *repository.AdjustmentRepository
+	bookingSvc  *BookingService
+	gw          gateway.Gateway
+	refunder    gateway.Refunder
+	profiles    *repository.ProfileRepository
+	notifier    *NotificationService
 }
 
 // SetNotifier memasang notification service (opsional — nil = nonaktif).
@@ -180,11 +180,11 @@ func voucherDiscount(gross int, red *domain.PromoRedemption, promo *domain.Promo
 
 // changeContext menampung data bersama untuk plan & apply perubahan.
 type changeContext struct {
-	booking   *domain.Booking
-	outSail   *domain.Sailing // sailing lama (kaki berangkat)
-	retSail   *domain.Sailing // sailing lama (kaki pulang, boleh nil)
+	booking    *domain.Booking
+	outSail    *domain.Sailing // sailing lama (kaki berangkat)
+	retSail    *domain.Sailing // sailing lama (kaki pulang, boleh nil)
 	redemption *domain.PromoRedemption
-	promo     *domain.Promotion
+	promo      *domain.Promotion
 }
 
 // loadPaidChangeable memvalidasi booking bisa diubah: milik user, status
@@ -1208,5 +1208,3 @@ func (s *AdjustmentService) PayAdjustment(ctx context.Context, userID, adjustmen
 		QRCode: res.QRCode, OrderID: orderID, PaymentID: txRow.ID,
 	}, nil
 }
-
-

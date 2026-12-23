@@ -22,41 +22,41 @@ type Promotion struct {
 	DiscountType       *string        `json:"discount_type"`  // percent | fixed
 	DiscountValue      *float64       `json:"discount_value"` // persen atau IDR
 	RedeemMode         string         `json:"redeem_mode"`    // points | claim
-	Quota              *int           `json:"quota"`           // NULL = unlimited
+	Quota              *int           `json:"quota"`          // NULL = unlimited
 	// MaxPerUser membatasi berapa kali satu user boleh redeem promo ini.
 	// NULL = unlimited; DEFAULT di DB = 1.
 	MaxPerUser *int `json:"max_per_user"`
 	// StockRemaining dihitung saat list (quota - terpakai); nil = tanpa quota.
-	StockRemaining       *int  `json:"stock_remaining,omitempty"`
-	HonorIssuedAfterEnd  bool  `json:"honor_issued_after_end"`
-	Active               bool  `json:"active"`
-	SortOrder            int   `json:"sort_order"`
-	CreatedAt            time.Time `json:"created_at"`
+	StockRemaining      *int      `json:"stock_remaining,omitempty"`
+	HonorIssuedAfterEnd bool      `json:"honor_issued_after_end"`
+	Active              bool      `json:"active"`
+	SortOrder           int       `json:"sort_order"`
+	CreatedAt           time.Time `json:"created_at"`
 }
 
 // PromoInput adalah payload admin untuk create/update promo.
 type PromoInput struct {
-	ID                 string         `json:"id"`
-	Tag                string         `json:"tag"`
-	Title              string         `json:"title"`
-	Sub                string         `json:"sub"`
-	Detail             string         `json:"detail"`
-	ImageURL           *string        `json:"image_url"`
-	PointCosts         map[string]int `json:"point_costs"`
-	MaxPassengers      int            `json:"max_passengers"`
-	TripTypes          []string       `json:"trip_types"`
-	ValidFrom          *time.Time     `json:"valid_from"`
-	ValidUntil         *time.Time     `json:"valid_until"`
-	RedeemValidityDays *int           `json:"redeem_validity_days"`
-	BenefitType        string         `json:"benefit_type"`
-	DiscountType       *string        `json:"discount_type"`
-	DiscountValue      *float64       `json:"discount_value"`
-	RedeemMode         string         `json:"redeem_mode"`
-	Quota              *int           `json:"quota"`
-	MaxPerUser         *int           `json:"max_per_user"`
-	HonorIssuedAfterEnd bool          `json:"honor_issued_after_end"`
-	Active             *bool          `json:"active"`
-	SortOrder          int            `json:"sort_order"`
+	ID                  string         `json:"id"`
+	Tag                 string         `json:"tag"`
+	Title               string         `json:"title"`
+	Sub                 string         `json:"sub"`
+	Detail              string         `json:"detail"`
+	ImageURL            *string        `json:"image_url"`
+	PointCosts          map[string]int `json:"point_costs"`
+	MaxPassengers       int            `json:"max_passengers"`
+	TripTypes           []string       `json:"trip_types"`
+	ValidFrom           *time.Time     `json:"valid_from"`
+	ValidUntil          *time.Time     `json:"valid_until"`
+	RedeemValidityDays  *int           `json:"redeem_validity_days"`
+	BenefitType         string         `json:"benefit_type"`
+	DiscountType        *string        `json:"discount_type"`
+	DiscountValue       *float64       `json:"discount_value"`
+	RedeemMode          string         `json:"redeem_mode"`
+	Quota               *int           `json:"quota"`
+	MaxPerUser          *int           `json:"max_per_user"`
+	HonorIssuedAfterEnd bool           `json:"honor_issued_after_end"`
+	Active              *bool          `json:"active"`
+	SortOrder           int            `json:"sort_order"`
 }
 
 type PromoRedemption struct {

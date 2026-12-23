@@ -35,24 +35,24 @@ func newBookingCode() (string, error) {
 
 // ScanLeg adalah kaki perjalanan yang discan: "outbound" | "return".
 type ScanResult struct {
-	OK          bool                `json:"ok"`
-	Reason      string              `json:"reason"` // ok|already_used|expired|not_paid|not_found|invalid_leg
-	Message     string              `json:"message"`
-	Leg         string              `json:"leg,omitempty"`
-	Code        string              `json:"code,omitempty"`
-	RouteFrom   string              `json:"route_from,omitempty"`
-	RouteTo     string              `json:"route_to,omitempty"`
-	Carrier     string              `json:"carrier,omitempty"`
-	Class       string              `json:"class,omitempty"`
-	Qty         int                 `json:"qty,omitempty"`
-	Departure   string              `json:"departure,omitempty"` // "YYYY-MM-DD HH:MM"
-	Arrive      string              `json:"arrive,omitempty"`
-	ExpiresAt   *time.Time          `json:"expires_at,omitempty"`
-	ScannedAt   *time.Time          `json:"scanned_at,omitempty"`
-	Passengers  []domain.Passenger  `json:"passengers,omitempty"`
-	BookingID   string              `json:"booking_id,omitempty"`
-	TripType    string              `json:"trip_type,omitempty"`
-	BookingCode string              `json:"booking_code,omitempty"`
+	OK          bool               `json:"ok"`
+	Reason      string             `json:"reason"` // ok|already_used|expired|not_paid|not_found|invalid_leg
+	Message     string             `json:"message"`
+	Leg         string             `json:"leg,omitempty"`
+	Code        string             `json:"code,omitempty"`
+	RouteFrom   string             `json:"route_from,omitempty"`
+	RouteTo     string             `json:"route_to,omitempty"`
+	Carrier     string             `json:"carrier,omitempty"`
+	Class       string             `json:"class,omitempty"`
+	Qty         int                `json:"qty,omitempty"`
+	Departure   string             `json:"departure,omitempty"` // "YYYY-MM-DD HH:MM"
+	Arrive      string             `json:"arrive,omitempty"`
+	ExpiresAt   *time.Time         `json:"expires_at,omitempty"`
+	ScannedAt   *time.Time         `json:"scanned_at,omitempty"`
+	Passengers  []domain.Passenger `json:"passengers,omitempty"`
+	BookingID   string             `json:"booking_id,omitempty"`
+	TripType    string             `json:"trip_type,omitempty"`
+	BookingCode string             `json:"booking_code,omitempty"`
 }
 
 // ScanTicket memproses payload QR e-tiket. Format yang didukung:

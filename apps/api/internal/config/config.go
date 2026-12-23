@@ -31,9 +31,9 @@ type Config struct {
 	// Firebase Cloud Messaging (push notification). Semua kosong = fitur
 	// nonaktif: endpoint device tetap jalan, pengiriman di-skip diam-diam.
 	// FIREBASE_PRIVATE_KEY diisi PEM service account (\n literal boleh).
-	FirebaseProjectID    string
-	FirebaseClientEmail  string
-	FirebasePrivateKey   string
+	FirebaseProjectID   string
+	FirebaseClientEmail string
+	FirebasePrivateKey  string
 }
 
 func Load() *Config {

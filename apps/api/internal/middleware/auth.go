@@ -27,11 +27,11 @@ type AuthUser struct {
 }
 
 var (
-	jwksMu       sync.RWMutex
-	jwksKeys     = map[string]*ecdsa.PublicKey{}
-	jwksExp      time.Time
-	jwksFetched  time.Time
-	jwksFetch    sync.Mutex // singleflight — rotasi key tidak men-stampede endpoint JWKS
+	jwksMu      sync.RWMutex
+	jwksKeys    = map[string]*ecdsa.PublicKey{}
+	jwksExp     time.Time
+	jwksFetched time.Time
+	jwksFetch   sync.Mutex // singleflight — rotasi key tidak men-stampede endpoint JWKS
 )
 
 // jwksRefetchMinInterval — kid tak dikenal tidak boleh memicu fetch JWKS

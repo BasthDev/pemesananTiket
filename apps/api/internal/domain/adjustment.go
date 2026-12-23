@@ -15,12 +15,12 @@ const (
 type AdjustmentStatus string
 
 const (
-	AdjPending          AdjustmentStatus = "pending"
-	AdjAwaitingPayment  AdjustmentStatus = "awaiting_payment"
-	AdjProcessing       AdjustmentStatus = "processing"
-	AdjCompleted        AdjustmentStatus = "completed"
-	AdjFailed           AdjustmentStatus = "failed"
-	AdjRefundRequired   AdjustmentStatus = "refund_required"
+	AdjPending         AdjustmentStatus = "pending"
+	AdjAwaitingPayment AdjustmentStatus = "awaiting_payment"
+	AdjProcessing      AdjustmentStatus = "processing"
+	AdjCompleted       AdjustmentStatus = "completed"
+	AdjFailed          AdjustmentStatus = "failed"
+	AdjRefundRequired  AdjustmentStatus = "refund_required"
 )
 
 // BookingAdjustment mencatat satu permintaan refund/reschedule/upgrade.
@@ -50,15 +50,15 @@ type BookingAdjustment struct {
 // RescheduleInput adalah payload POST /bookings/{id}/reschedule.
 // Untuk roundtrip, kedua leg baru wajib diisi.
 type RescheduleInput struct {
-	SailingID              string  `json:"sailing_id"`
-	DepartureDate          string  `json:"departure_date"` // YYYY-MM-DD
-	ReturnSailingID        *string `json:"return_sailing_id"`
-	ReturnDepartureDate    *string `json:"return_departure_date"`
-	ReturnURL              string  `json:"return_url"`
+	SailingID           string  `json:"sailing_id"`
+	DepartureDate       string  `json:"departure_date"` // YYYY-MM-DD
+	ReturnSailingID     *string `json:"return_sailing_id"`
+	ReturnDepartureDate *string `json:"return_departure_date"`
+	ReturnURL           string  `json:"return_url"`
 }
 
 // ClassChangeInput adalah payload POST /bookings/{id}/upgrade.
 type ClassChangeInput struct {
-	Class    string `json:"class"`
+	Class     string `json:"class"`
 	ReturnURL string `json:"return_url"`
 }

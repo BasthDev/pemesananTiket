@@ -62,8 +62,8 @@ func TestParseNotificationJSON(t *testing.T) {
 func TestSnapTokenFromURL(t *testing.T) {
 	cases := map[string]string{
 		"https://app.sandbox.midtrans.com/snap/v4/redirection/abc-123": "abc-123",
-		"https://app.midtrans.com/snap/v1/redirection/tok-9":          "tok-9",
-		"https://app.sandbox.midtrans.com/snap/v2/transactions/tok-x": "tok-x",
+		"https://app.midtrans.com/snap/v1/redirection/tok-9":           "tok-9",
+		"https://app.sandbox.midtrans.com/snap/v2/transactions/tok-x":  "tok-x",
 		"bukan-url": "",
 	}
 	for in, want := range cases {
