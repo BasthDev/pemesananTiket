@@ -332,12 +332,14 @@ export default function AuthScreen() {
                   showsVerticalScrollIndicator={false}
                   nestedScrollEnabled
                 >
-                  <View style={styles.pageHeader}>
+                  {/* Header logo + judul disembunyikan sementara —
+                      tidak dihapus, tinggal uncomment untuk memunculkan lagi */}
+                  {/* <View style={styles.pageHeader}>
                     <View style={styles.logoBadge}>
                       <Ionicons name="boat" size={30} color={Colors.surfaceWhite} />
                     </View>
                     <Text style={styles.pageTitle}>Masuk ke NYX</Text>
-                  </View>
+                  </View> */}
 
                   <View style={styles.form}>
                     <AuthInput
@@ -387,12 +389,12 @@ export default function AuthScreen() {
                   showsVerticalScrollIndicator={false}
                   nestedScrollEnabled
                 >
-                  <View style={styles.pageHeader}>
+                  {/* <View style={styles.pageHeader}>
                     <View style={styles.logoBadge}>
                       <Ionicons name="boat" size={30} color={Colors.surfaceWhite} />
                     </View>
                     <Text style={styles.pageTitle}>Daftar Akun NYX</Text>
-                  </View>
+                  </View> */}
 
                   <View style={styles.form}>
                     <AuthInput
