@@ -45,6 +45,38 @@ function hhmm(t: string): string {
   return t.slice(0, 5);
 }
 
+// classesOf mengembalikan union nama kelas dari class_prices/capacity
+// sebuah sailing — kelas adalah data DB, bukan konstanta.
+export function classesOf(s: {
+  class_prices?: Record<string, number>;
+  capacity?: Record<string, number>;
+}): string[] {
+  const set = new Set<string>();
+  for (const k of Object.keys(s.class_prices ?? {})) set.add(k);
+  for (const k of Object.keys(s.capacity ?? {})) set.add(k);
+  return [...set];
+}
+
+// classesOfSchedules — union kelas dari sekumpulan jadwal (satu rute /
+// leg tertentu). Dipakai untuk opsi kelas di form pesan & ubah tiket.
+export function classesOfSchedules(
+  schedules: { class_prices?: Record<string, number>; capacity?: Record<string, number> }[],
+): string[] {
+  const set = new Set<string>();
+  for (const s of schedules) for (const c of classesOf(s)) set.add(c);
+  return [...set];
+}
+
+let classesCache: { ts: number; data: string[] } | null = null;
+
+// getClasses — semua kelas yang dijual di sailings aktif (endpoint API).
+export async function getClasses(): Promise<string[]> {
+  if (classesCache && Date.now() - classesCache.ts < 60_000) return classesCache.data;
+  const res = await apiRequest<{ classes: string[] }>('/trips/classes');
+  classesCache = { ts: Date.now(), data: res.classes ?? [] };
+  return classesCache.data;
+}
+
 const ROUTES_TTL_MS = 20 * 1000;
 let routesCache: { ts: number; data: FerryRoute[] } | null = null;
 let routesInflight: Promise<FerryRoute[]> | null = null;

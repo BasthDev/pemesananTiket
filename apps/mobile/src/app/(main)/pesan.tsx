@@ -26,6 +26,7 @@ import SchedulePickerModal from '../../components/SchedulePickerModal';
 import { formatIDR } from '../../lib/trips';
 import {
   TripService,
+  classesOfSchedules,
   type FerryRoute,
   type SailingSlot,
 } from '../../services/trip.service';
@@ -40,7 +41,6 @@ import {
   type PromoRedemption,
 } from '../../services/promotion.service';
 
-const CLASSES = ['Ekonomi', 'Kabin', 'Suite'];
 const TITLES = ['Tuan', 'Nyonya'] as const;
 const COUNTRIES = [
   'Indonesia',
@@ -251,7 +251,7 @@ export default function PesanScreen() {
   const [schedPicker, setSchedPicker] = useState<SchedulePickerTarget | null>(null);
   const [adults, setAdults] = useState<Passenger[]>([newAdult()]);
   const [kids, setKids] = useState<Passenger[]>([]);
-  const [cabinClass, setCabinClass] = useState(CLASSES[0]);
+  const [cabinClass, setCabinClass] = useState('');
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [promoTitles, setPromoTitles] = useState<Record<string, string>>({});
   const [promoRules, setPromoRules] = useState<Record<string, Promo>>({});
@@ -310,28 +310,6 @@ export default function PesanScreen() {
     };
   }, [refreshRoutes, refreshRedemptions]);
 
-  // Kupon dipilih di halaman "Kupon Saya" → bawa ke sini dan auto-apply:
-  // kelas ikut disesuaikan agar redemption langsung valid saat hold.
-  useEffect(() => {
-    if (!redemptionsReady) return;
-    const pendingId = consumePendingRedemption();
-    if (!pendingId) return;
-    const red = redemptions.find((r) => r.id === pendingId);
-    if (!red) return;
-    void Promise.resolve().then(() => {
-      if (CLASSES.includes(red.class)) {
-        setCabinClass(red.class);
-        setRedemptionId(red.id);
-      } else {
-        showPopup({
-          type: 'info',
-          title: 'Kelas Tidak Cocok',
-          message: `Kupon ini hanya berlaku untuk kelas ${red.class}.`,
-        });
-      }
-    });
-  }, [redemptionsReady, redemptions]);
-
   useEffect(() => {
     const incoming = params.routeId;
     if (!incoming) return;
@@ -378,9 +356,28 @@ export default function PesanScreen() {
   );
   const depSchedules = schedulesFor(route, depDate);
   const retSchedules = schedulesFor(reverseRoute ?? route, retDate);
+  // Kelas = data dari class_prices/capacity jadwal terpilih. Untuk
+  // roundtrip, kelas harus ada di KEDUA leg (server juga menolak kalau
+  // salah satu leg tidak punya kelas itu).
+  const classOptions = useMemo(() => {
+    const pick = (list: SailingSlot[]) => classesOfSchedules(list);
+    let list: string[];
+    if (depSchedule && retSchedule) {
+      const dep = new Set(pick([depSchedule]));
+      list = pick([retSchedule]).filter((c) => dep.has(c));
+    } else if (depSchedule) {
+      list = pick([depSchedule]);
+    } else {
+      const src = route
+        ? [...route.schedules, ...(reverseRoute?.schedules ?? [])]
+        : routes.flatMap((r) => r.schedules);
+      list = pick(src);
+    }
+    return list.length > 0 ? list : ['Ekonomi'];
+  }, [depSchedule, retSchedule, route, reverseRoute, routes]);
   const totalPax = adults.length + kids.length;
   const unitPrice = (s: SailingSlot | null) =>
-    s ? s.class_prices?.[cabinClass] || s.price : 0;
+    s ? s.class_prices?.[activeClass] || s.price : 0;
   const legTotal = unitPrice(depSchedule) + (retDate ? unitPrice(retSchedule) : 0);
   const total = legTotal * totalPax;
   const isRoundtrip = retDate !== null;
@@ -442,7 +439,7 @@ export default function PesanScreen() {
     setSchedPicker(null);
     setAdults([newAdult()]);
     setKids([]);
-    setCabinClass(CLASSES[0]);
+    setCabinClass(''); // activeClass fallback ke classOptions[0]
     setRedemptionId(null);
     if (!opts?.silent) {
       showPopup({
@@ -452,6 +449,34 @@ export default function PesanScreen() {
       });
     }
   }, []);
+
+  // Kelas efektif: kalau pilihan user tidak ada di opsi (ganti rute/jadwal),
+  // fallback ke opsi pertama — tanpa effect setState.
+  const activeClass = classOptions.includes(cabinClass)
+    ? cabinClass
+    : (classOptions[0] ?? '');
+
+  // Kupon dipilih di halaman "Kupon Saya" → bawa ke sini dan auto-apply:
+  // kelas ikut disesuaikan agar redemption langsung valid saat hold.
+  useEffect(() => {
+    if (!redemptionsReady) return;
+    const pendingId = consumePendingRedemption();
+    if (!pendingId) return;
+    const red = redemptions.find((r) => r.id === pendingId);
+    if (!red) return;
+    void Promise.resolve().then(() => {
+      if (classOptions.includes(red.class)) {
+        setCabinClass(red.class);
+        setRedemptionId(red.id);
+      } else {
+        showPopup({
+          type: 'info',
+          title: 'Kelas Tidak Cocok',
+          message: `Kupon ini hanya berlaku untuk kelas ${red.class}.`,
+        });
+      }
+    });
+  }, [redemptionsReady, redemptions, classOptions]);
 
   useFocusEffect(
     useCallback(() => {
@@ -545,7 +570,7 @@ export default function PesanScreen() {
         sailing_id: depSchedule.id,
         departure_date: toISODate(depDate),
         trip_type: isRoundtrip ? 'roundtrip' : 'oneway',
-        class: cabinClass,
+        class: activeClass,
         passengers,
         ...(redemptionId ? { redemption_id: redemptionId } : {}),
         ...(retDate && retSchedule
@@ -801,15 +826,15 @@ export default function PesanScreen() {
           <FadeSlideIn beginY={14} active={isFocused} delay={240}>
             <SectionTitle>Kelas</SectionTitle>
             <View style={styles.chipRowWrap}>
-              {CLASSES.map((c) => (
+              {classOptions.map((c) => (
                 <Chip
                   key={c}
                   label={c}
-                  active={cabinClass === c}
+                  active={activeClass === c}
                   onPress={() => {
                     // Kupon terikat ke satu kelas — ganti kelas berarti
                     // kupon dilepas supaya tidak nyangkut mismatch.
-                    if (redemptionId && c !== cabinClass) {
+                    if (redemptionId && c !== activeClass) {
                       setRedemptionId(null);
                       showPopup({
                         type: 'info',
@@ -860,7 +885,7 @@ export default function PesanScreen() {
                   ...redemptions.map((red) => ({
                     id: red.id,
                     label: promoTitles[red.promo_id] ?? 'Kupon',
-                    sub: `Kelas ${red.class}${red.class !== cabinClass ? ' — tidak cocok dengan kelas terpilih' : ''}`,
+                    sub: `Kelas ${red.class}${red.class !== activeClass ? ' — tidak cocok dengan kelas terpilih' : ''}`,
                   })),
                 ]}
                 selectedId={redemptionId ?? ''}
@@ -871,7 +896,7 @@ export default function PesanScreen() {
                     return;
                   }
                   const red = redemptions.find((r) => r.id === opt.id);
-                  if (red && red.class !== cabinClass) {
+                  if (red && red.class !== activeClass) {
                     showPopup({
                       type: 'info',
                       title: 'Kelas Tidak Cocok',
@@ -937,7 +962,7 @@ export default function PesanScreen() {
               </View>
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Kelas</Text>
-                <Text style={styles.summaryValue}>{cabinClass}</Text>
+                <Text style={styles.summaryValue}>{activeClass}</Text>
               </View>
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Tipe</Text>
@@ -1019,7 +1044,7 @@ export default function PesanScreen() {
         title="Pilih Jadwal Keberangkatan"
         date={depDate}
         schedules={depSchedules}
-        cabinClass={cabinClass}
+        cabinClass={activeClass}
         minQty={Math.max(totalPax, 1)}
         selectedId={depSchedule?.id ?? null}
         onSelect={setDepSchedule}
@@ -1030,7 +1055,7 @@ export default function PesanScreen() {
         title="Pilih Jadwal Kepulangan"
         date={retDate}
         schedules={retSchedules}
-        cabinClass={cabinClass}
+        cabinClass={activeClass}
         minQty={Math.max(totalPax, 1)}
         selectedId={retSchedule?.id ?? null}
         onSelect={setRetSchedule}

@@ -60,6 +60,16 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	}
 }
 
+// Classes — GET /api/v1/trips/classes — daftar kelas yang tersedia.
+func (h *TripHandler) Classes(w http.ResponseWriter, r *http.Request) {
+	classes, err := h.svc.Classes(r.Context())
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"classes": classes})
+}
+
 func (h *TripHandler) ListRoutes(w http.ResponseWriter, r *http.Request) {
 	if _, ok := currentUser(w, r); !ok {
 		return

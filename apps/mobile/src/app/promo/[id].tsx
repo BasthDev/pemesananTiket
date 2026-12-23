@@ -17,8 +17,7 @@ import {
   type Promo,
 } from '../../services/promotion.service';
 import { PointsService } from '../../services/points.service';
-
-const REDEEM_CLASSES = ['Ekonomi', 'Kabin', 'Suite'];
+import { getClasses } from '../../services/trip.service';
 
 export default function PromoDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -28,6 +27,7 @@ export default function PromoDetailScreen() {
   const [pointsBalance, setPointsBalance] = useState<number | null>(null);
   const [redeemClass, setRedeemClass] = useState<string | null>(null);
   const [redeeming, setRedeeming] = useState(false);
+  const [allClasses, setAllClasses] = useState<string[]>([]);
 
   useHeader({
     title: 'Detail Promo',
@@ -49,10 +49,14 @@ export default function PromoDetailScreen() {
         if (cancelled) return;
         setPromo(p);
         const isClaim = p?.redeem_mode === 'claim';
-        const first =
-          REDEEM_CLASSES.find((c) => (p?.point_costs?.[c] ?? 0) > 0) ??
-          (isClaim ? REDEEM_CLASSES[0] : null);
-        setRedeemClass(first ?? null);
+        // Mode points: kelas = key point_costs (data promo).
+        // Mode claim: kelas diisi nanti saat allClasses selesai dimuat.
+        const first = isClaim
+          ? null
+          : Object.keys(p?.point_costs ?? {}).find(
+              (c) => (p?.point_costs?.[c] ?? 0) > 0,
+            ) ?? null;
+        setRedeemClass(first);
       })
       .catch(() => {
         if (!cancelled) setPromo(null);
@@ -60,6 +64,11 @@ export default function PromoDetailScreen() {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+    getClasses()
+      .then((c) => {
+        if (!cancelled) setAllClasses(c);
+      })
+      .catch(() => {});
     PointsService.getMyPoints()
       .then((p) => {
         if (!cancelled) setPointsBalance(p.balance);
@@ -74,11 +83,19 @@ export default function PromoDetailScreen() {
   const soldOut = promo?.stock_remaining === 0;
   const redeemCosts = promo
     ? isClaim
-      ? REDEEM_CLASSES
-      : REDEEM_CLASSES.filter((c) => (promo.point_costs?.[c] ?? 0) > 0)
+      ? allClasses
+      : Object.keys(promo.point_costs ?? {}).filter(
+          (c) => (promo.point_costs?.[c] ?? 0) > 0,
+        )
     : [];
+  // Kelas efektif: pilihan user, atau default (claim → kelas pertama dari
+  // API; points → sudah di-set saat promo load).
+  const effectiveClass =
+    redeemClass ?? (isClaim ? (allClasses[0] ?? null) : null);
   const redeemCost =
-    promo && redeemClass && !isClaim ? promo.point_costs[redeemClass] : 0;
+    promo && effectiveClass && !isClaim
+      ? promo.point_costs[effectiveClass]
+      : 0;
   const voucherDays = promo?.redeem_validity_days ?? 30;
   const benefitLabel = !promo
     ? ''
@@ -117,18 +134,18 @@ export default function PromoDetailScreen() {
   const classLabel = redeemCosts.length > 0 ? redeemCosts.join(', ') : '—';
 
   const handleRedeem = async () => {
-    if (!promo || !redeemClass || (!isClaim && redeemCost <= 0) || redeeming || soldOut) return;
+    if (!promo || !effectiveClass || (!isClaim && redeemCost <= 0) || redeeming || soldOut) return;
     setRedeeming(true);
     try {
-      await PromotionService.redeem(promo.id, redeemClass);
+      await PromotionService.redeem(promo.id, effectiveClass);
       const myPoints = await PointsService.getMyPoints();
       setPointsBalance(myPoints.balance);
       showPopup({
         type: 'success',
         title: isClaim ? 'Kupon Didapat' : 'Kupon Diterbitkan',
         message: isClaim
-          ? `Kupon ${redeemClass} berhasil diklaim dan berlaku ${voucherDays} hari. Gunakan saat memesan tiket di tab Pesan.`
-          : `Tiket ${redeemClass} gratis berlaku ${voucherDays} hari. Gunakan saat memesan tiket di tab Pesan.`,
+          ? `Kupon ${effectiveClass} berhasil diklaim dan berlaku ${voucherDays} hari. Gunakan saat memesan tiket di tab Pesan.`
+          : `Tiket ${effectiveClass} gratis berlaku ${voucherDays} hari. Gunakan saat memesan tiket di tab Pesan.`,
       });
     } catch (e) {
       showPopup({
@@ -199,7 +216,7 @@ export default function PromoDetailScreen() {
                   <View style={styles.classRow}>
                     {redeemCosts.map((c) => {
                       const cost = promo.point_costs[c] ?? 0;
-                      const active = redeemClass === c;
+                      const active = effectiveClass === c;
                       const affordable =
                         isClaim || pointsBalance === null || pointsBalance >= cost;
                       return (
@@ -239,7 +256,7 @@ export default function PromoDetailScreen() {
                     disabled={
                       redeeming ||
                       soldOut ||
-                      !redeemClass ||
+                      !effectiveClass ||
                       (!isClaim &&
                         pointsBalance !== null &&
                         redeemCost > pointsBalance)
@@ -247,7 +264,7 @@ export default function PromoDetailScreen() {
                     style={[
                       styles.cta,
                       (soldOut ||
-                        redeemClass === null ||
+                        effectiveClass === null ||
                         (!isClaim &&
                           pointsBalance !== null &&
                           redeemCost > pointsBalance)) &&

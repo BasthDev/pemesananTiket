@@ -34,10 +34,9 @@ import {
   type BookingAdjustment,
   type QuoteResult,
 } from '../services/booking.service';
-import { TripService, type FerryRoute, type SailingSlot } from '../services/trip.service';
+import { TripService, classesOfSchedules, type FerryRoute, type SailingSlot } from '../services/trip.service';
 
 type Mode = 'refund' | 'jadwal' | 'kelas';
-const VALID_CLASSES = ['Ekonomi', 'Kabin', 'Suite'];
 
 function toDateInput(d: Date): string {
   const y = d.getFullYear();
@@ -168,6 +167,13 @@ export default function UbahTiketScreen() {
     .filter(Boolean)
     .map((sid) => allSchedules.find((s) => s.id === sid))
     .filter((s): s is SailingSlot => s != null);
+  // Opsi upgrade = kelas yang dijual di SEMUA leg booking ini (roundtrip:
+  // irisan kedua leg — server menolak kelas yang tidak ada di salah satu).
+  const upgradeClasses = (() => {
+    if (legSailings.length <= 1) return classesOfSchedules(legSailings);
+    const [first, ...rest] = legSailings.map((s) => new Set(classesOfSchedules([s])));
+    return [...first].filter((c) => rest.every((set) => set.has(c)));
+  })();
 
   const pollAdjustment = async (adjId: string, successTitle: string) => {
     // Polling selama WebView Snap terbuka — modal TIDAK ditutup paksa.
@@ -516,7 +522,7 @@ export default function UbahTiketScreen() {
           <FadeSlideIn beginY={14} delay={60}>
             <SectionTitle>Pilih Kelas Baru</SectionTitle>
             <View style={styles.card}>
-              {VALID_CLASSES.map((c) => {
+              {upgradeClasses.map((c) => {
                 const price = legSailings.reduce((sum, s) => sum + (s.class_prices?.[c] || s.price), 0);
                 const selected = newClass === c;
                 const isCurrent = booking.class === c;

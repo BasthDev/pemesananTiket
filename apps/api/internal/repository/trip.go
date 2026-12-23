@@ -439,3 +439,32 @@ func (r *TripRepository) RestoreSeats(ctx context.Context, tx pgx.Tx, sailingID,
 	`, sailingID, class, qty)
 	return err
 }
+
+// ListClasses mengembalikan semua nama kelas yang dipakai di sailings aktif.
+// Sumber kebenaran kelas adalah key JSONB class_prices/capacity/capacity_total —
+// kelas baru cukup ditambahkan admin lewat class_prices tanpa ubah kode.
+func (r *TripRepository) ListClasses(ctx context.Context) ([]string, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT DISTINCT k FROM (
+			SELECT jsonb_object_keys(class_prices) AS k FROM public.sailings WHERE active
+			UNION ALL
+			SELECT jsonb_object_keys(capacity) FROM public.sailings WHERE active
+			UNION ALL
+			SELECT jsonb_object_keys(capacity_total) FROM public.sailings WHERE active
+		) t
+		ORDER BY k
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}

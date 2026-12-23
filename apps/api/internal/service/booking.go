@@ -157,7 +157,9 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 			return nil, ErrInvalidInput
 		}
 	}
-	if !validClasses[in.Class] {
+	// Nama kelas tidak di-whitelist — divalidasi per-sailing terhadap key
+	// capacity/class_prices di reserveLeg (kelas = data, bukan kode).
+	if in.Class == "" {
 		return nil, ErrInvalidClass
 	}
 	if len(in.Passengers) == 0 {

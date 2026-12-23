@@ -34,7 +34,7 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	pointsHandler := handler.NewPointsHandler(pointsSvc)
 
 	promoRepo := repository.NewPromotionRepository(db)
-	promoSvc := service.NewPromotionService(db, promoRepo, pointsRepo)
+	promoSvc := service.NewPromotionService(db, promoRepo, pointsRepo, tripRepo)
 	promoHandler := handler.NewPromotionHandler(promoSvc, cfg.AdminEmails)
 
 	bookingRepo := repository.NewBookingRepository(db)
@@ -81,6 +81,7 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	mux.Handle("POST /api/v1/profile/avatar", authMW(http.HandlerFunc(profHandler.UploadAvatar)))
 
 	mux.Handle("GET /api/v1/trips/routes", authMW(http.HandlerFunc(tripHandler.ListRoutes)))
+	mux.Handle("GET /api/v1/trips/classes", authMW(http.HandlerFunc(tripHandler.Classes)))
 
 	mux.Handle("GET /api/v1/promotions", authMW(http.HandlerFunc(promoHandler.ListPromotions)))
 	mux.Handle("POST /api/v1/promotions/{id}/redeem", authMW(http.HandlerFunc(promoHandler.Redeem)))

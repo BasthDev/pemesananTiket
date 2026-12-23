@@ -13,10 +13,11 @@ type PromotionService struct {
 	db     *pgxpool.Pool
 	repo   *repository.PromotionRepository
 	points *repository.PointsRepository
+	trips  *repository.TripRepository
 }
 
-func NewPromotionService(db *pgxpool.Pool, repo *repository.PromotionRepository, points *repository.PointsRepository) *PromotionService {
-	return &PromotionService{db: db, repo: repo, points: points}
+func NewPromotionService(db *pgxpool.Pool, repo *repository.PromotionRepository, points *repository.PointsRepository, trips *repository.TripRepository) *PromotionService {
+	return &PromotionService{db: db, repo: repo, points: points, trips: trips}
 }
 
 func (s *PromotionService) ListActive(ctx context.Context) ([]domain.Promotion, error) {
@@ -65,7 +66,20 @@ func promoBenefit(p *domain.Promotion) (string, *string, *float64) {
 // gratis dengan stok terbatas (redeem_mode='claim'). Baris promo dikunci
 // FOR UPDATE di dalam tx sehingga pengecekan quota tidak race.
 func (s *PromotionService) RedeemPromo(ctx context.Context, userID, promoID, class string) (*domain.PromoRedemption, error) {
-	if !validClasses[class] {
+	// Kelas harus merupakan kelas yang benar-benar dijual di sailings aktif
+	// (key class_prices/capacity) — bukan whitelist di kode.
+	classes, err := s.trips.ListClasses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	valid := false
+	for _, c := range classes {
+		if c == class {
+			valid = true
+			break
+		}
+	}
+	if !valid {
 		return nil, ErrInvalidClass
 	}
 

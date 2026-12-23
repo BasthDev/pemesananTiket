@@ -437,7 +437,8 @@ func (s *AdjustmentService) planReschedule(ctx context.Context, tx pgx.Tx, b *do
 }
 
 func (s *AdjustmentService) planClassChange(ctx context.Context, tx pgx.Tx, b *domain.Booking, newClass string) (*changePlan, error) {
-	if !validClasses[newClass] {
+	// Validitas kelas dicek per-sailing oleh legTotal (key capacity).
+	if newClass == "" {
 		return nil, ErrInvalidClass
 	}
 	if newClass == b.Class {

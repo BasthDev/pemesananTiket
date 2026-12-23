@@ -30,18 +30,17 @@ var (
 	ErrPaymentInProgress  = errors.New("pembayaran sedang diproses, coba lagi sebentar")
 )
 
-var validClasses = map[string]bool{
-	"Ekonomi": true,
-	"Kabin":   true,
-	"Suite":   true,
-}
-
 type TripService struct {
 	repo *repository.TripRepository
 }
 
 func NewTripService(repo *repository.TripRepository) *TripService {
 	return &TripService{repo: repo}
+}
+
+// Classes mengembalikan semua nama kelas yang dijual di sailings aktif.
+func (s *TripService) Classes(ctx context.Context) ([]string, error) {
+	return s.repo.ListClasses(ctx)
 }
 
 func (s *TripService) ListRoutes(ctx context.Context) ([]domain.RouteWithSailings, error) {
@@ -138,7 +137,7 @@ func validateClassMap(m map[string]int, allowEmpty bool) bool {
 		return allowEmpty
 	}
 	for k, v := range m {
-		if !validClasses[k] || v < 0 {
+		if k == "" || v < 0 {
 			return false
 		}
 	}
