@@ -59,7 +59,7 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	// dibuat setelah payGW dipilih, sebelum paymentSvc (yang memanggilnya
 	// saat settle charge adjustment).
 	adjustmentSvc := service.NewAdjustmentService(db, bookingRepo, tripRepo,
-		promoRepo, pointsRepo, paymentRepo, adjustmentRepo, bookingSvc, payGW)
+		promoRepo, pointsRepo, paymentRepo, adjustmentRepo, bookingSvc, payGW, profRepo)
 	adjustmentHandler := handler.NewAdjustmentHandler(adjustmentSvc)
 	paymentSvc := service.NewPaymentService(db, bookingRepo, paymentRepo, profRepo, bookingSvc, adjustmentSvc, payGW)
 	paymentHandler := handler.NewPaymentHandler(paymentSvc)

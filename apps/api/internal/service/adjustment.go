@@ -36,6 +36,7 @@ type AdjustmentService struct {
 	bookingSvc   *BookingService
 	gw           gateway.Gateway
 	refunder     gateway.Refunder
+	profiles     *repository.ProfileRepository
 }
 
 func NewAdjustmentService(
@@ -48,6 +49,7 @@ func NewAdjustmentService(
 	adjustments *repository.AdjustmentRepository,
 	bookingSvc *BookingService,
 	gw gateway.Gateway,
+	profiles *repository.ProfileRepository,
 ) *AdjustmentService {
 	var refunder gateway.Refunder
 	if gw != nil {
@@ -58,8 +60,22 @@ func NewAdjustmentService(
 	return &AdjustmentService{
 		db: db, bookings: bookings, trips: trips, promos: promos,
 		points: points, payments: payments, adjustments: adjustments,
-		bookingSvc: bookingSvc, gw: gw, refunder: refunder,
+		bookingSvc: bookingSvc, gw: gw, refunder: refunder, profiles: profiles,
 	}
+}
+
+// customerName me-resolve nama pembayar untuk charge gateway: SELALU profil
+// user login, fallback nama penumpang pertama, terakhir "NYX Customer".
+// Selaras dengan PaymentService.CreateCharge.
+func (s *AdjustmentService) customerName(ctx context.Context, userID string, b *domain.Booking) string {
+	custName := "NYX Customer"
+	if prof, err := s.profiles.GetByUserID(ctx, userID); err == nil && prof != nil && prof.FullName != "" {
+		custName = prof.FullName
+	}
+	if custName == "NYX Customer" && len(b.Passengers) > 0 && b.Passengers[0].Name != "" {
+		custName = b.Passengers[0].Name
+	}
+	return custName
 }
 
 // ---------- helpers ----------
@@ -814,10 +830,7 @@ func (s *AdjustmentService) finishChange(ctx context.Context, tx pgx.Tx, b *doma
 	if err != nil {
 		return nil, err
 	}
-	custName := "NYX Customer"
-	if len(b.Passengers) > 0 && b.Passengers[0].Name != "" {
-		custName = b.Passengers[0].Name
-	}
+	custName := s.customerName(ctx, userID, b)
 	txRow, err := s.payments.Create(ctx, tx, &domain.PaymentTransaction{
 		BookingID:       b.ID,
 		UserID:          userID,
@@ -1129,10 +1142,7 @@ func (s *AdjustmentService) PayAdjustment(ctx context.Context, userID, adjustmen
 	if err != nil {
 		return nil, err
 	}
-	custName := "NYX Customer"
-	if len(b.Passengers) > 0 && b.Passengers[0].Name != "" {
-		custName = b.Passengers[0].Name
-	}
+	custName := s.customerName(ctx, userID, b)
 	txRow, err := s.payments.Create(ctx, tx, &domain.PaymentTransaction{
 		BookingID:       b.ID,
 		UserID:          userID,
