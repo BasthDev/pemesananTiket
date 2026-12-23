@@ -258,10 +258,11 @@ export default function AuthScreen() {
     }
   };
 
-  // Tinggi hero & sheet sama-sama 50% layar — keduanya bertemu pas.
-  // sheetH menyusut hanya jika keyboard menyisakan ruang < 50%.
+  // Tinggi hero 50% layar. Sheet login 50%, sheet register 70%
+  // (form lebih panjang). sheetH menyusut hanya jika keyboard
+  // menyisakan ruang lebih kecil.
   const heroHeight = Math.round(windowHeight * 0.5);
-  const sheetHeight = Math.round(windowHeight * 0.5);
+  const sheetHeight = Math.round(windowHeight * (page === 1 ? 0.7 : 0.5));
   const sheetH = Math.min(sheetHeight, sheetMaxH > 0 ? sheetMaxH : sheetHeight);
   const pagerHeight = Math.max(sheetH - insets.bottom, 160);
 
