@@ -376,8 +376,7 @@ export default function AuthScreen() {
                   {/* Satu judul display besar — logo badge disembunyikan,
                       kata NYX tetap jadi aksen brand */}
                   <Text style={styles.pageTitleBig}>
-                    {mode === 'login' ? 'Selamat datang di ' : 'Buat akun di '}
-                    <Text style={styles.pageTitleBrand}>NYX</Text>
+                    Selamat datang di <Text style={styles.pageTitleBrand}>NYX</Text>
                   </Text>
 
                   <View style={styles.form}>
