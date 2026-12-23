@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Image,
   KeyboardAvoidingView,
+  TextInput,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Platform,
@@ -84,6 +85,25 @@ export default function AuthScreen() {
   // menyusut saat keyboard muncul (KAV) — dipakai sebagai safety cap.
   const [sheetMaxH, setSheetMaxH] = useState(0);
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const loginScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const regScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  // Auto-scroll ke input yang sedang difocus supaya tidak ketutup
+  // keyboard — dipanggil dari onFocus tiap AuthInput.
+  const scrollToFocused =
+    (ref: React.RefObject<React.ComponentRef<typeof ScrollView> | null>) => () => {
+      const tag = TextInput.State.currentlyFocusedField();
+      if (tag == null) return;
+      setTimeout(() => {
+        (ref.current as unknown as {
+          scrollResponderScrollNativeHandleToKeyboard?: (
+            node: number,
+            offset: number,
+            preventNegative: boolean,
+          ) => void;
+        })?.scrollResponderScrollNativeHandleToKeyboard?.(tag, 120, true);
+      }, 60);
+    };
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -258,13 +278,14 @@ export default function AuthScreen() {
     }
   };
 
-  // Tinggi hero 50% layar. Sheet login 50%, sheet register 70%
-  // (form lebih panjang). sheetH menyusut hanya jika keyboard
-  // menyisakan ruang lebih kecil.
+  // Login: hero + sheet 50%. Register: full white tanpa hero —
+  // sheet memenuhi seluruh area visible (di bawah status bar).
+  const isRegister = page === 1;
   const heroHeight = Math.round(windowHeight * 0.5);
-  const sheetHeight = Math.round(windowHeight * (page === 1 ? 0.7 : 0.5));
+  const sheetHeight = isRegister ? windowHeight : Math.round(windowHeight * 0.5);
   const sheetH = Math.min(sheetHeight, sheetMaxH > 0 ? sheetMaxH : sheetHeight);
-  const pagerHeight = Math.max(sheetH - insets.bottom, 160);
+  const topInset = isRegister ? insets.top : 0;
+  const pagerHeight = Math.max(sheetH - insets.bottom - topInset, 160);
 
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.screen}>
@@ -322,9 +343,20 @@ export default function AuthScreen() {
         >
           {/* Spacer transparan — hero/bg tetap terlihat di atas sheet */}
           <View style={styles.flex} />
-          <View style={[styles.sheet, { height: sheetH }]}>
-            {/* Sheet sudah di bawah status bar — cukup bottom inset */}
-            <SafeAreaView edges={['bottom']}>
+          <View
+            style={[
+              styles.sheet,
+              {
+                height: sheetH,
+                // Register full-bleed → tanpa sudut membulat & shadow
+                borderTopLeftRadius: isRegister ? 0 : 28,
+                borderTopRightRadius: isRegister ? 0 : 28,
+              },
+            ]}
+          >
+            {/* Register full-screen → butuh top inset (status bar);
+                login sheet di tengah layar → bottom saja */}
+            <SafeAreaView edges={isRegister ? ['top', 'bottom'] : ['bottom']}>
               <View style={{ height: pagerHeight }}>
                 <ScrollView
                   ref={pagerRef}
@@ -338,6 +370,7 @@ export default function AuthScreen() {
               {/* Halaman Masuk */}
               <View style={{ width: windowWidth, height: pagerHeight }}>
                 <ScrollView
+                  ref={loginScrollRef}
                   contentContainerStyle={[
                     styles.pageScroll,
                     styles.pageScrollCenter,
@@ -361,6 +394,7 @@ export default function AuthScreen() {
                       onChangeText={setEmail}
                       autoCapitalize="none"
                       keyboardType="email-address"
+                      onFocus={scrollToFocused(loginScrollRef)}
                     />
 
                     <AuthInput
@@ -369,6 +403,7 @@ export default function AuthScreen() {
                       value={password}
                       onChangeText={setPassword}
                       secureTextEntry
+                      onFocus={scrollToFocused(loginScrollRef)}
                     />
 
                     <Pressable
@@ -404,6 +439,7 @@ export default function AuthScreen() {
               {/* Halaman Daftar */}
               <View style={{ width: windowWidth, height: pagerHeight }}>
                 <ScrollView
+                  ref={regScrollRef}
                   contentContainerStyle={styles.pageScroll}
                   keyboardShouldPersistTaps="handled"
                   showsVerticalScrollIndicator={false}
@@ -420,6 +456,7 @@ export default function AuthScreen() {
                       value={fullName}
                       onChangeText={setFullName}
                       autoCapitalize="words"
+                      onFocus={scrollToFocused(regScrollRef)}
                     />
                     <AuthInput
                       label="Username"
@@ -427,6 +464,7 @@ export default function AuthScreen() {
                       value={username}
                       onChangeText={setUsername}
                       autoCapitalize="none"
+                      onFocus={scrollToFocused(regScrollRef)}
                     />
 
                     <AuthInput
@@ -436,6 +474,7 @@ export default function AuthScreen() {
                       onChangeText={setEmail}
                       autoCapitalize="none"
                       keyboardType="email-address"
+                      onFocus={scrollToFocused(regScrollRef)}
                     />
 
                     <AuthInput
@@ -445,6 +484,7 @@ export default function AuthScreen() {
                       onChangeText={setPhone}
                       keyboardType="phone-pad"
                       autoCapitalize="none"
+                      onFocus={scrollToFocused(regScrollRef)}
                     />
 
                     <AuthInput
@@ -453,6 +493,7 @@ export default function AuthScreen() {
                       value={password}
                       onChangeText={setPassword}
                       secureTextEntry
+                      onFocus={scrollToFocused(regScrollRef)}
                     />
 
                     <AuthInput
@@ -461,6 +502,7 @@ export default function AuthScreen() {
                       value={confirmPass}
                       onChangeText={setConfirmPass}
                       secureTextEntry
+                      onFocus={scrollToFocused(regScrollRef)}
                     />
 
                     <CustomDatePicker value={dob} onChange={setDob} />
