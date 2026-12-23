@@ -255,8 +255,11 @@ export default function AuthScreen() {
     }
   };
 
-  // Tinggi hero banner dibuat 45% tinggi layar agar lebih lega untuk transisi fade bertingkat
-  const heroHeight = Math.round(windowHeight * 0.45);
+  // Hero setinggi 50% layar; form tampil sebagai bottom sheet yang
+  // overlap ke bagian bawah hero — gambar kapal tetap terlihat di
+  // belakang sheet.
+  const heroHeight = Math.round(windowHeight * 0.5);
+  const SHEET_OVERLAP = 32;
 
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.screen}>
@@ -301,7 +304,16 @@ export default function AuthScreen() {
         </MaskedView>
       </View>
 
-      <SafeAreaView style={styles.flex} edges={['top', 'bottom']}>
+      {/* Bottom sheet — sudut atas membulat, overlap ke hero.
+          Gambar hero tetap terlihat di belakang sheet. */}
+      <View
+        style={[
+          styles.sheet,
+          { marginTop: heroHeight - SHEET_OVERLAP },
+        ]}
+      >
+      {/* Sheet sudah berada di bawah status bar — cukup bottom inset */}
+      <SafeAreaView style={styles.flex} edges={['bottom']}>
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -325,7 +337,6 @@ export default function AuthScreen() {
                   contentContainerStyle={[
                     styles.pageScroll,
                     styles.pageScrollCenter,
-                    { paddingTop: Math.round(heroHeight * 0.6) },
                   ]}
                   keyboardShouldPersistTaps="handled"
                   showsVerticalScrollIndicator={false}
@@ -469,6 +480,7 @@ export default function AuthScreen() {
           </View>
         </KeyboardAvoidingView>
       </SafeAreaView>
+      </View>
     </LinearGradient>
   );
 }
@@ -479,6 +491,19 @@ const styles = StyleSheet.create({
   },
   pager: {
     flex: 1,
+  },
+  sheet: {
+    flex: 1,
+    backgroundColor: Colors.surfaceWhite,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    overflow: 'hidden',
+    // Sedikit bayangan ke atas supaya sheet terpisah dari hero
+    shadowColor: '#0B1B3F',
+    shadowOffset: { width: 0, height: -6 },
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
+    elevation: 12,
   },
   pageScroll: {
     flexGrow: 1,
