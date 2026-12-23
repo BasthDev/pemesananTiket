@@ -49,7 +49,7 @@ func (r *TripRepository) ListRoutesWithSailings(ctx context.Context) ([]domain.R
 	sailRows, err := r.db.Query(ctx, `
 		SELECT s.id, s.route_id, s.depart_time::text, s.arrive_time::text,
 		       s.duration_label, s.carrier, s.price, s.class_prices, s.days_of_week,
-		       s.capacity, s.capacity_total, s.active, s.created_at
+		       s.capacity, s.capacity_total, s.vessel_id, s.active, s.created_at
 		FROM public.sailings s
 		WHERE s.active
 		ORDER BY s.route_id, s.depart_time
@@ -65,7 +65,7 @@ func (r *TripRepository) ListRoutesWithSailings(ctx context.Context) ([]domain.R
 		var priceRaw, capRaw, capTotalRaw []byte
 		if err := sailRows.Scan(&s.ID, &s.RouteID, &s.DepartTime, &s.ArriveTime,
 			&s.Duration, &s.Carrier, &s.Price, &priceRaw, &s.DaysOfWeek,
-			&capRaw, &capTotalRaw, &s.Active, &s.CreatedAt); err != nil {
+			&capRaw, &capTotalRaw, &s.VesselID, &s.Active, &s.CreatedAt); err != nil {
 			return nil, err
 		}
 		if len(priceRaw) > 0 {
@@ -116,13 +116,13 @@ func (r *TripRepository) GetSailingForUpdate(ctx context.Context, tx pgx.Tx, id 
 	err := tx.QueryRow(ctx, `
 		SELECT id, route_id, depart_time::text, arrive_time::text,
 		       duration_label, carrier, price, class_prices, days_of_week,
-		       capacity, capacity_total, active, created_at
+		       capacity, capacity_total, vessel_id, active, created_at
 		FROM public.sailings
 		WHERE id = $1
 		FOR UPDATE
 	`, id).Scan(&s.ID, &s.RouteID, &s.DepartTime, &s.ArriveTime,
 		&s.Duration, &s.Carrier, &s.Price, &priceRaw, &s.DaysOfWeek,
-		&capRaw, &capTotalRaw, &s.Active, &s.CreatedAt)
+		&capRaw, &capTotalRaw, &s.VesselID, &s.Active, &s.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +175,7 @@ func scanSailing(row interface {
 	var priceRaw, capRaw, capTotalRaw []byte
 	if err := row.Scan(&s.ID, &s.RouteID, &s.DepartTime, &s.ArriveTime,
 		&s.Duration, &s.Carrier, &s.Price, &priceRaw, &s.DaysOfWeek,
-		&capRaw, &capTotalRaw, &s.Active, &s.CreatedAt); err != nil {
+		&capRaw, &capTotalRaw, &s.VesselID, &s.Active, &s.CreatedAt); err != nil {
 		return nil, err
 	}
 	if len(priceRaw) > 0 {
@@ -198,7 +198,7 @@ func scanSailing(row interface {
 
 const sailingCols = `id, route_id, depart_time::text, arrive_time::text,
 	duration_label, carrier, price, class_prices, days_of_week,
-	capacity, capacity_total, active, created_at`
+	capacity, capacity_total, vessel_id, active, created_at`
 
 // ListAllRoutesWithSailings mengembalikan SEMUA rute + jadwal termasuk
 // nonaktif — khusus admin.
@@ -254,7 +254,7 @@ func (r *TripRepository) ListAllSailings(ctx context.Context) ([]domain.AdminSai
 	rows, err := r.db.Query(ctx, `
 		SELECT s.id, s.route_id, s.depart_time::text, s.arrive_time::text,
 		       s.duration_label, s.carrier, s.price, s.class_prices, s.days_of_week,
-		       s.capacity, s.capacity_total, s.active, s.created_at,
+		       s.capacity, s.capacity_total, s.vessel_id, s.active, s.created_at,
 		       rt.from_name, rt.to_name
 		FROM public.sailings s
 		JOIN public.ferry_routes rt ON rt.id = s.route_id
@@ -272,7 +272,7 @@ func (r *TripRepository) ListAllSailings(ctx context.Context) ([]domain.AdminSai
 		var priceRaw, capRaw, capTotalRaw []byte
 		if err := rows.Scan(&s.ID, &s.RouteID, &s.DepartTime, &s.ArriveTime,
 			&s.Duration, &s.Carrier, &s.Price, &priceRaw, &s.DaysOfWeek,
-			&capRaw, &capTotalRaw, &s.Active, &s.CreatedAt,
+			&capRaw, &capTotalRaw, &s.VesselID, &s.Active, &s.CreatedAt,
 			&a.FromName, &a.ToName); err != nil {
 			return nil, err
 		}
@@ -356,11 +356,12 @@ func (r *TripRepository) CreateSailing(ctx context.Context, s *domain.Sailing) e
 	return r.db.QueryRow(ctx, `
 		INSERT INTO public.sailings
 			(route_id, depart_time, arrive_time, duration_label, carrier,
-			 price, class_prices, days_of_week, capacity, capacity_total, active)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			 price, class_prices, days_of_week, capacity, capacity_total,
+			 vessel_id, active)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		RETURNING id, created_at
 	`, s.RouteID, s.DepartTime, s.ArriveTime, s.Duration, s.Carrier,
-		s.Price, priceJSON, s.DaysOfWeek, remJSON, capJSON, s.Active).
+		s.Price, priceJSON, s.DaysOfWeek, remJSON, capJSON, s.VesselID, s.Active).
 		Scan(&s.ID, &s.CreatedAt)
 }
 
@@ -376,10 +377,10 @@ func (r *TripRepository) UpdateSailing(ctx context.Context, s *domain.Sailing) (
 			route_id = $2, depart_time = $3, arrive_time = $4,
 			duration_label = $5, carrier = $6, price = $7,
 			class_prices = $8, days_of_week = $9,
-			capacity = $10, capacity_total = $11, active = $12
+			capacity = $10, capacity_total = $11, vessel_id = $12, active = $13
 		WHERE id = $1
 	`, s.ID, s.RouteID, s.DepartTime, s.ArriveTime, s.Duration, s.Carrier,
-		s.Price, priceJSON, s.DaysOfWeek, capJSON, capTotalJSON, s.Active)
+		s.Price, priceJSON, s.DaysOfWeek, capJSON, capTotalJSON, s.VesselID, s.Active)
 	if err != nil {
 		return false, err
 	}

@@ -26,7 +26,10 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	profHandler := handler.NewProfileHandler(profSvc, storageSvc)
 
 	tripRepo := repository.NewTripRepository(db)
-	tripSvc := service.NewTripService(tripRepo)
+	contentRepo := repository.NewContentRepository(db)
+	tripSvc := service.NewTripService(tripRepo, contentRepo)
+	contentSvc := service.NewContentService(contentRepo)
+	contentHandler := handler.NewContentHandler(contentSvc)
 	tripHandler := handler.NewTripHandler(tripSvc)
 
 	pointsRepo := repository.NewPointsRepository(db)
@@ -71,6 +74,7 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	bookingSvc.SetNotifier(notifSvc)
 	paymentSvc.SetNotifier(notifSvc)
 	adjustmentSvc.SetNotifier(notifSvc)
+	adminHandler := handler.NewAdminHandler(bookingSvc, promoRepo)
 
 	authMW := middleware.SupabaseJWT(cfg.SupabaseJWTSecret, cfg.SupabaseURL)
 
@@ -145,6 +149,25 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	// Registrasi device token untuk push notification.
 	mux.Handle("POST /api/v1/notifications/devices", authMW(http.HandlerFunc(notifHandler.RegisterDevice)))
 	mux.Handle("DELETE /api/v1/notifications/devices", authMW(http.HandlerFunc(notifHandler.UnregisterDevice)))
+
+	// Konten publik: banners, pelabuhan, armada.
+	mux.Handle("GET /api/v1/banners", authMW(http.HandlerFunc(contentHandler.ListBanners)))
+	mux.Handle("GET /api/v1/ports", authMW(http.HandlerFunc(contentHandler.ListPorts)))
+	mux.Handle("GET /api/v1/vessels", authMW(http.HandlerFunc(contentHandler.ListVessels)))
+
+	// Admin content CRUD.
+	mux.Handle("GET /api/v1/admin/banners", authMW(adminOnly(http.HandlerFunc(contentHandler.AdminListBanners))))
+	mux.Handle("POST /api/v1/admin/banners", authMW(adminOnly(http.HandlerFunc(contentHandler.AdminSaveBanner))))
+	mux.Handle("DELETE /api/v1/admin/banners/{id}", authMW(adminOnly(http.HandlerFunc(contentHandler.AdminDeleteBanner))))
+	mux.Handle("GET /api/v1/admin/ports", authMW(adminOnly(http.HandlerFunc(contentHandler.AdminListPorts))))
+	mux.Handle("POST /api/v1/admin/ports", authMW(adminOnly(http.HandlerFunc(contentHandler.AdminSavePort))))
+	mux.Handle("DELETE /api/v1/admin/ports/{id}", authMW(adminOnly(http.HandlerFunc(contentHandler.AdminDeletePort))))
+	mux.Handle("GET /api/v1/admin/vessels", authMW(adminOnly(http.HandlerFunc(contentHandler.AdminListVessels))))
+	mux.Handle("POST /api/v1/admin/vessels", authMW(adminOnly(http.HandlerFunc(contentHandler.AdminSaveVessel))))
+	mux.Handle("DELETE /api/v1/admin/vessels/{id}", authMW(adminOnly(http.HandlerFunc(contentHandler.AdminDeleteVessel))))
+
+	// Housekeeping sweep — expire hold & redemption kedaluwarsa.
+	mux.Handle("POST /api/v1/admin/sweep", authMW(adminOnly(http.HandlerFunc(adminHandler.Sweep))))
 
 	return &App{
 		Handler:        middleware.CORS(mux),

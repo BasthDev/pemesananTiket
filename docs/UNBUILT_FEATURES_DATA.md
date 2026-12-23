@@ -1,8 +1,17 @@
 # Data untuk Fitur yang Belum Dibangun (Go API)
 
-Dokumen ini berisi skema tabel + seed data untuk fitur yang **sudah direncanakan tapi belum punya endpoint Go**. Tujuannya: saat fitur diimplementasikan, datanya sudah tersedia — tinggal buat repository/service/handler.
+Dokumen ini berisi skema tabel + seed data untuk fitur yang **sudah direncanakan**. Status terkini:
 
-Semua migrasi di bawah **belum dijalankan**. Jalankan manual di Supabase SQL Editor sesuai nomor urut setelah `008_booking_roundtrip.sql`.
+| # | Fitur | Status |
+|---|---|---|
+| 1 | Payment transactions | ✅ SUDAH DIBANGUN |
+| 2 | Notifications | 🟡 SEBAGIAN — push FCM sudah jalan (migrasi 018 `device_tokens` + `POST/DELETE /notifications/devices`); **in-app notification center (tabel `notifications` + list/read endpoints) BELUM dibangun** |
+| 3 | Banners | ✅ SUDAH DIBANGUN (migrasi 019 + `GET /banners` + admin CRUD §7.6) |
+| 4 | Ports | ✅ SUDAH DIBANGUN (migrasi 019 + `GET /ports` + admin CRUD + layar Destinasi) |
+| 5 | Vessels | ✅ SUDAH DIBANGUN (migrasi 019 + `sailings.vessel_id` + `GET /vessels` + admin CRUD + layar Armada) |
+| 6 | Housekeeping sweep | ✅ SUDAH DIBANGUN (`POST /admin/sweep` — expire holds + redemptions) |
+
+Migrasi `019_content.sql` (banners/ports/vessels) sudah dijalankan. Migrasi `018_device_tokens.sql` juga sudah dijalankan.
 
 ---
 
@@ -40,9 +49,11 @@ Catatan implementasi Go:
 
 ---
 
-## 2. Notifications (`010_notifications.sql`)
+## 2. Notifications (`010_notifications.sql`) — 🟡 SEBAGIAN
 
-Notifikasi in-app: status booking berubah, promo baru, poin masuk, pengingat H-1 jadwal berangkat.
+**Sudah dibangun:** push notification via Firebase Cloud Messaging — tabel `device_tokens` (migrasi 018), endpoint `POST/DELETE /api/v1/notifications/devices`, trigger kirim di booking paid/cancel/refund/adjustment. Kredensial Firebase via env `FIREBASE_*`; kosong = nonaktif. Detail: `API.md` §6.9.
+
+**Belum dibangun:** in-app notification center (bell icon + list + mark read). Skema di bawah masih relevan untuk fase berikutnya:
 
 ```sql
 CREATE TABLE IF NOT EXISTS public.notifications (
@@ -77,7 +88,9 @@ Endpoint yang dibutuhkan:
 
 ---
 
-## 3. Banners / Hero Carousel (`011_banners.sql`)
+## 3. Banners / Hero Carousel (`011_banners.sql`) — ✅ SUDAH DIBANGUN
+
+Diimplementasikan di migrasi `019_content.sql` (tabel `banners` + 2 seed). Endpoint `GET /api/v1/banners` (public, filter active + window waktu) + admin CRUD `/admin/banners`. Mobile: slider banner di home di atas slider promo, `link_type` promo/route/url ditangani client.
 
 Home saat ini hanya menampilkan `promotions` di `SnapCardSlider`. Kalau mau banner promo terpisah dari katalog promo (banner tanpa redeem/poin):
 
@@ -106,9 +119,9 @@ Endpoint: `GET /api/v1/banners` (filter `active` + window `starts_at`/`ends_at`)
 
 ---
 
-## 4. Pelabuhan / Destinations (`012_ports.sql`)
+## 4. Pelabuhan / Destinations (`012_ports.sql`) — ✅ SUDAH DIBANGUN
 
-Kalau nanti ada halaman "Jelajahi Destinasi" atau pencarian pelabuhan yang lebih kaya dari `ferry_routes`:
+Diimplementasikan di migrasi `019_content.sql` (tabel `ports` + 13 seed). Endpoint `GET /api/v1/ports` + admin CRUD `/admin/ports`. Mobile: layar `destinasi.tsx` (quick action "Destinasi" di home).
 
 ```sql
 CREATE TABLE IF NOT EXISTS public.ports (
@@ -143,7 +156,9 @@ Opsional: tambah kolom `port_from_id`/`port_to_id` ke `ferry_routes` agar rute t
 
 ---
 
-## 5. Armada Kapal (`013_vessels.sql`)
+## 5. Armada Kapal (`013_vessels.sql`) — ✅ SUDAH DIBANGUN
+
+Diimplementasikan di migrasi `019_content.sql` (tabel `vessels` + 16 seed + `sailings.vessel_id` di-backfill by carrier name — 28 jadwal ter-link). Endpoint `GET /api/v1/vessels` + admin CRUD `/admin/vessels`; `vessel_id` juga ada di payload sailing & input admin sailing. Mobile: layar `armada.tsx` (quick action "Armada" di home).
 
 Saat ini `sailings.carrier` cuma string. Kalau mau halaman detail armada (foto, spesifikasi, fasilitas):
 
@@ -185,9 +200,9 @@ Opsional: `sailings.vessel_id TEXT REFERENCES vessels(id)` pengganti/pendamping 
 
 ---
 
-## 6. Jadwal Kadaluarsa Otomatis (Housekeeping)
+## 6. Jadwal Kadaluarsa Otomatis (Housekeeping) — ✅ SUDAH DIBANGUN
 
-Bukan tabel, tapi data yang perlu dijaga — saat ini expiry hold & redemption hanya di-sweep lazy (saat ada yang book sailing yang sama). Kalau mau konsisten:
+Endpoint `POST /api/v1/admin/sweep` (admin only) mengeksekusi kedua UPDATE di bawah dan mengembalikan counter `{expired_bookings, expired_redemptions}`. Booking `held` juga di-sweep otomatis tiap 30 detik oleh sweeper internal; endpoint ini menutup redemption expiry + trigger manual.
 
 ```sql
 -- Contoh cron (pg_cron) atau dipanggil endpoint admin:

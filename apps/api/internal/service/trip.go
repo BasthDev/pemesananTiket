@@ -31,11 +31,12 @@ var (
 )
 
 type TripService struct {
-	repo *repository.TripRepository
+	repo    *repository.TripRepository
+	content *repository.ContentRepository // untuk validasi vessel_id
 }
 
-func NewTripService(repo *repository.TripRepository) *TripService {
-	return &TripService{repo: repo}
+func NewTripService(repo *repository.TripRepository, content *repository.ContentRepository) *TripService {
+	return &TripService{repo: repo, content: content}
 }
 
 // Classes mengembalikan semua nama kelas yang dijual di sailings aktif.
@@ -144,7 +145,7 @@ func validateClassMap(m map[string]int, allowEmpty bool) bool {
 	return true
 }
 
-func (s *TripService) validateSailing(in *domain.SailingInput) error {
+func (s *TripService) validateSailing(ctx context.Context, in *domain.SailingInput) error {
 	if _, err := parseClock(in.DepartTime); err != nil {
 		return err
 	}
@@ -162,11 +163,28 @@ func (s *TripService) validateSailing(in *domain.SailingInput) error {
 			return ErrInvalidInput
 		}
 	}
+	if in.VesselID != "" && s.content != nil {
+		ok, err := s.content.VesselExists(ctx, in.VesselID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrInvalidInput
+		}
+	}
 	return nil
 }
 
+// vesselPtr mengubah string kosong → nil (kolom vessel_id nullable).
+func vesselPtr(id string) *string {
+	if id == "" {
+		return nil
+	}
+	return &id
+}
+
 func (s *TripService) CreateSailing(ctx context.Context, in *domain.SailingInput) (*domain.Sailing, error) {
-	if err := s.validateSailing(in); err != nil {
+	if err := s.validateSailing(ctx, in); err != nil {
 		return nil, err
 	}
 	exists, err := s.repo.RouteExists(ctx, in.RouteID)
@@ -182,7 +200,8 @@ func (s *TripService) CreateSailing(ctx context.Context, in *domain.SailingInput
 		RouteID: in.RouteID, DepartTime: dep, ArriveTime: arr,
 		Duration: in.DurationLabel, Carrier: in.Carrier, Price: in.Price,
 		ClassPrices: in.ClassPrices, DaysOfWeek: in.DaysOfWeek,
-		Capacity: in.Capacity, CapacityTotal: in.Capacity, Active: true,
+		Capacity: in.Capacity, CapacityTotal: in.Capacity,
+		VesselID: vesselPtr(in.VesselID), Active: true,
 	}
 	if err := s.repo.CreateSailing(ctx, sl); err != nil {
 		if isUniqueViolation(err) {
@@ -194,7 +213,7 @@ func (s *TripService) CreateSailing(ctx context.Context, in *domain.SailingInput
 }
 
 func (s *TripService) UpdateSailing(ctx context.Context, id string, in *domain.SailingInput) (*domain.Sailing, error) {
-	if err := s.validateSailing(in); err != nil {
+	if err := s.validateSailing(ctx, in); err != nil {
 		return nil, err
 	}
 	exists, err := s.repo.RouteExists(ctx, in.RouteID)
@@ -238,7 +257,8 @@ func (s *TripService) UpdateSailing(ctx context.Context, id string, in *domain.S
 		ID: id, RouteID: in.RouteID, DepartTime: dep, ArriveTime: arr,
 		Duration: in.DurationLabel, Carrier: in.Carrier, Price: in.Price,
 		ClassPrices: in.ClassPrices, DaysOfWeek: in.DaysOfWeek,
-		Capacity: remaining, CapacityTotal: in.Capacity, Active: in.Active,
+		Capacity: remaining, CapacityTotal: in.Capacity,
+		VesselID: vesselPtr(in.VesselID), Active: in.Active,
 	}
 	ok, err := s.repo.UpdateSailing(ctx, sl)
 	if err != nil {

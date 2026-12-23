@@ -120,6 +120,7 @@ Kode status: `400` input tidak valid · `401` token tidak valid · `402` poin ti
           "capacity": { "Ekonomi": 42, "Kabin": 18, "Suite": 5 },
           "capacity_total": { "Ekonomi": 60, "Kabin": 30, "Suite": 10 },
           "available": { "Ekonomi": 42, "Kabin": 18, "Suite": 5 },
+          "vessel_id": "km-eb-5",
           "active": true,
           "created_at": "2026-01-01T00:00:00Z"
         }
@@ -138,7 +139,8 @@ Kode status: `400` input tidak valid · `401` token tidak valid · `402` poin ti
 | `available` | alias `capacity` (sisa kursi) untuk client |
 | `days_of_week` | `null`/kosong = tiap hari; `[0..6]` = Min..Sab |
 | `class_prices` | harga per kelas — key = nama kelas (lihat §3.2) |
-| `carrier` | nama kapal |
+| `carrier` | nama kapal (string legacy) |
+| `vessel_id` | id kapal di master `vessels` — `null` bila tidak ter-link; lookup detail via `GET /vessels` (§3.3) |
 
 Hanya rute & jadwal `active = true` dan dalam `days_of_week` yang muncul.
 
@@ -160,6 +162,55 @@ untuk booking, promo redeem, dan upgrade kelas.
 Validasi kelas saat booking/upgrade/redeem dilakukan **per-sailing** terhadap
 key `capacity`/`class_prices` jadwal terkait — kelas yang tidak ada di salah
 satu leg roundtrip ditolak `400`.
+
+### 3.3 Konten: Banners, Pelabuhan, Armada
+
+Endpoint read-only untuk konten home & halaman jelajah. Semua butuh Bearer JWT.
+
+```
+GET /api/v1/banners   → { "banners": [Banner] }
+GET /api/v1/ports     → { "ports": [Port] }
+GET /api/v1/vessels   → { "vessels": [Vessel] }
+```
+
+**Banner** — hero carousel di home, terpisah dari katalog promo:
+
+```json
+{
+  "id": "banner-ramadan",
+  "title": "Promo Ramadhan Spesial",
+  "subtitle": "Diskon & poin melimpah untuk member setia",
+  "image_url": null,
+  "link_type": "promo",
+  "link_target": "tiket-gratis-poin",
+  "sort_order": 1,
+  "active": true,
+  "starts_at": null,
+  "ends_at": null
+}
+```
+
+- `link_type`: `none` | `promo` (→ `/promo/{link_target}`) | `route` (→ `/pesan?routeId={link_target}`) | `url` (external)
+- Hanya banner `active` **dan** dalam window `starts_at`/`ends_at` yang tampil.
+
+**Port** — master data pelabuhan (13 seed):
+
+```json
+{ "id": "tunda", "name": "Pelabuhan Ujong Batee", "city": "Banda Aceh", "province": "Aceh", "image_url": null, "description": "", "sort_order": 1, "active": true }
+```
+
+**Vessel** — master data armada (16 seed):
+
+```json
+{
+  "id": "km-eb-5", "name": "KM Express Bahari 5", "operator": "Express Bahari",
+  "vessel_type": "ro_ro", "capacity_total": 200, "year_built": null,
+  "image_url": null, "facilities": ["AC","Toilet","TV","Makanan","Mushola"], "active": true
+}
+```
+
+- `vessel_type`: `fast_boat` | `ro_ro` | `passenger` | `cargo`
+- Jadwal yang memakai kapal ini punya `sailings.vessel_id` = `id` di atas.
 
 ---
 
@@ -515,13 +566,14 @@ DELETE /api/v1/admin/sailings/{id}  → hapus (409 bila sudah ada booking)
   "class_prices": { "Ekonomi": 98000, "Kabin": 98000, "Suite": 123000 },
   "days_of_week": null,
   "capacity": { "Ekonomi": 60, "Kabin": 30, "Suite": 10 },
+  "vessel_id": "km-eb-5",
   "active": true
 }
 ```
 
 **Semantik `capacity` saat update:** diinterpretasikan sebagai **total kursi baru** per kelas. Server menghitung `sisa = total_baru − terjual` per kelas → kursi terjual tidak pernah hilang/terhitung dobel. `capacity_total` di DB = maks, `capacity` = sisa real-time.
 
-**Validasi:** format jam `HH:MM[:SS]`, key kelas non-kosong & harga ≥ 0 (kelas = data, lihat §3.2), `days_of_week` ⊆ 0–6, unique `(route_id, depart_time)` → `400` bila duplikat.
+**Validasi:** format jam `HH:MM[:SS]`, key kelas non-kosong & harga ≥ 0 (kelas = data, lihat §3.2), `days_of_week` ⊆ 0–6, `vessel_id` harus ada di tabel `vessels` bila diisi (kosong = `null`), unique `(route_id, depart_time)` → `400` bila duplikat.
 
 ### 7.4 Check-in / Scan Tiket
 
@@ -590,6 +642,45 @@ Keamanan idempotency:
 dashboard gateway, WAJIB update status transaksi di DB/system kami setelahnya
 — refund_key dashboard bukan key sistem, jadi `retry-refund` tidak akan
 mendeteksinya sebagai duplikat dan bisa double-refund.
+
+### 7.6 Admin Content CRUD (banners / ports / vessels)
+
+Master data konten — pola sama untuk ketiga entitas: `GET` list (semua,
+termasuk nonaktif) + `POST` upsert (body mengandung `id`) + `DELETE /{id}`.
+
+```
+GET    /api/v1/admin/banners        → semua banner
+POST   /api/v1/admin/banners        → buat/update banner
+DELETE /api/v1/admin/banners/{id}
+
+GET    /api/v1/admin/ports          → semua pelabuhan
+POST   /api/v1/admin/ports          → buat/update pelabuhan
+DELETE /api/v1/admin/ports/{id}
+
+GET    /api/v1/admin/vessels        → semua kapal
+POST   /api/v1/admin/vessels        → buat/update kapal
+DELETE /api/v1/admin/vessels/{id}
+```
+
+**Body banner:** `{ "id", "title", "subtitle", "image_url", "link_type"(none|promo|route|url), "link_target", "sort_order", "active", "starts_at"(YYYY-MM-DD|RFC3339|""), "ends_at" }` — `starts_at`/`ends_at` kosong = tanpa batas waktu; `ends_at` harus ≥ `starts_at`.
+
+**Body port:** `{ "id", "name", "city", "province", "image_url", "description", "sort_order", "active" }`
+
+**Body vessel:** `{ "id", "name", "operator", "vessel_type"(fast_boat|ro_ro|passenger|cargo), "capacity_total", "year_built", "image_url", "facilities": ["AC",...], "active" }`
+
+### 7.7 Housekeeping Sweep
+
+```
+POST /api/v1/admin/sweep
+→ { "expired_bookings": n, "expired_redemptions": n }
+```
+
+Menjalankan pembersihan kedaluwarsa secara manual: booking `held` yang lewat
+`payment_expires_at` → `expired` + kursi dikembalikan + voucher dilepas, dan
+`promo_redemptions` `issued` yang lewat `expires_at` → `expired`. Aman
+dipanggil kapan saja (idempotent); booking sweeper internal juga sudah jalan
+otomatis tiap 30 detik — endpoint ini terutama untuk redemption & trigger
+dari web admin/cron eksternal.
 
 ---
 

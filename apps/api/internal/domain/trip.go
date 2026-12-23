@@ -24,6 +24,7 @@ type Sailing struct {
 	Capacity      map[string]int `json:"capacity"`
 	CapacityTotal map[string]int `json:"capacity_total"`
 	Available     map[string]int `json:"available"`
+	VesselID      *string        `json:"vessel_id"` // link ke master vessels (opsional)
 	Active        bool           `json:"active"`
 	CreatedAt     time.Time      `json:"created_at"`
 }
@@ -63,5 +64,6 @@ type SailingInput struct {
 	ClassPrices   map[string]int `json:"class_prices"`
 	DaysOfWeek    []int32        `json:"days_of_week"` // 0=Min..6=Sab; kosong = harian
 	Capacity      map[string]int `json:"capacity"`     // total per kelas
+	VesselID      string         `json:"vessel_id"`    // opsional — id di tabel vessels
 	Active        bool           `json:"active"`
 }

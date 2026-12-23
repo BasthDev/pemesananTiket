@@ -16,6 +16,10 @@ PostgreSQL Supabase. Semua migrasi terletak di `apps/api/migrations/` dan dijala
 | `bookings` | `007`, `008` | Pesanan (oneway/roundtrip, penumpang, status) |
 | `payment_transactions` | `009`, `010`, `014` | Attempt pembayaran gateway (Midtrans/QRIS test) + charge selisih adjustment |
 | `booking_adjustments` | `014` | Permintaan perubahan tiket paid: refund/reschedule/upgrade |
+| `device_tokens` | `018` | Token FCM per device user (push notification) |
+| `banners` | `019` | Hero carousel promo home (link ke promo/rute/url + window waktu) |
+| `ports` | `019` | Master data pelabuhan (13 seed) |
+| `vessels` | `019` | Master data armada kapal (16 seed) + fasilitas |
 | `storage.objects` | `003` | Bucket `avatars` (Supabase Storage, bukan tabel app) |
 
 ## 2. Skema per Tabel
@@ -47,6 +51,7 @@ PostgreSQL Supabase. Semua migrasi terletak di `apps/api/migrations/` dan dijala
 | `days_of_week` | JSONB/int[] | `null` = harian; 0=Min..6=Sab |
 | `capacity` | JSONB `{"Kelas": sisa}` | **real-time**, di-decrement saat hold |
 | `capacity_total` | JSONB `{"Kelas": maks}` | diisi migrasi `009` |
+| `vessel_id` | TEXT FK → `vessels` NULL | link ke master armada (migrasi `019`, backfill by `carrier` name) |
 | `active`, `created_at` | | unique `(route_id, depart_time)` |
 
 ### `user_points` & `point_transactions`
@@ -84,6 +89,16 @@ Voucher per user: `id`, `user_id`, `promo_id`, `class`, `points_cost`, `status` 
 ### `payment_transactions`
 
 Satu baris per attempt bayar: `order_id` unik, `method`, `gross_amount`, `fee_amount`, `status` (`pending`/`paid`/`failed`/`expired`/`refunded`/`refund_required`), `payment_url`, `gateway_response` JSONB. Kolom `014`: `adjustment_id` (FK → `booking_adjustments`, NULL = pembayaran booking biasa) dan `refunded_amount` (akumulasi dana yang sudah di-refund — sisa refundable = `gross_amount - refunded_amount`).
+
+### `device_tokens` (migrasi `018`)
+
+Token FCM per device: `user_id` FK → `auth.users`, `token`, `platform`, unique `(user_id, token)` — upsert saat register, dihapus saat logout. Backend membaca token untuk kirim push via FCM HTTP v1.
+
+### `banners` / `ports` / `vessels` (migrasi `019`)
+
+- `banners`: konten hero home — `link_type` (`none`/`promo`/`route`/`url`) + `link_target`, `sort_order`, `active`, window `starts_at`/`ends_at`.
+- `ports`: master pelabuhan — `name`, `city`, `province`, `description`, `sort_order`, `active`.
+- `vessels`: master armada — `name`, `operator`, `vessel_type` (`fast_boat`/`ro_ro`/`passenger`/`cargo`), `capacity_total`, `year_built`, `facilities` JSONB array, `active`.
 
 ### `booking_adjustments`
 

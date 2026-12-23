@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"nyx-project/api/internal/middleware"
 	"nyx-project/api/internal/service"
 )
 
@@ -21,21 +20,10 @@ type deviceTokenInput struct {
 	Platform string `json:"platform"`
 }
 
-func authUser(w http.ResponseWriter, r *http.Request) (middleware.AuthUser, bool) {
-	u, ok := r.Context().Value(middleware.UserContextKey).(middleware.AuthUser)
-	if !ok || u.ID == "" {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
-		return middleware.AuthUser{}, false
-	}
-	return u, true
-}
-
 // RegisterDevice — POST /api/v1/notifications/devices
 // Daftarkan FCM token device user yang sedang login.
 func (h *NotificationHandler) RegisterDevice(w http.ResponseWriter, r *http.Request) {
-	u, ok := authUser(w, r)
+	u, ok := currentUser(w, r)
 	if !ok {
 		return
 	}
@@ -62,7 +50,7 @@ func (h *NotificationHandler) RegisterDevice(w http.ResponseWriter, r *http.Requ
 // UnregisterDevice — DELETE /api/v1/notifications/devices
 // Hapus token device (logout / token revoked).
 func (h *NotificationHandler) UnregisterDevice(w http.ResponseWriter, r *http.Request) {
-	u, ok := authUser(w, r)
+	u, ok := currentUser(w, r)
 	if !ok {
 		return
 	}

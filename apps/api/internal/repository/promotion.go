@@ -293,6 +293,21 @@ func (r *PromotionRepository) ReleaseRedemptionsForBookings(ctx context.Context,
 	return err
 }
 
+// ExpireStaleRedemptions menandai voucher 'issued' yang sudah lewat
+// expires_at sebagai 'expired' — dipakai admin sweep (housekeeping).
+// Return jumlah baris yang diupdate.
+func (r *PromotionRepository) ExpireStaleRedemptions(ctx context.Context) (int64, error) {
+	tag, err := r.db.Exec(ctx, `
+		UPDATE public.promo_redemptions
+		SET status = 'expired'
+		WHERE status = 'issued' AND expires_at IS NOT NULL AND expires_at < NOW()
+	`)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
 func (r *PromotionRepository) ListMyRedemptions(ctx context.Context, userID string) ([]domain.PromoRedemption, error) {
 	rows, err := r.db.Query(ctx, `
 		SELECT `+redCols+`

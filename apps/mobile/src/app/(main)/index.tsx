@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -36,6 +37,7 @@ import {
 import { PointsService } from '../../services/points.service';
 import { BookingService, prewarmPayment, type Booking } from '../../services/booking.service';
 import { TripService, type FerryRoute } from '../../services/trip.service';
+import { ContentService, type Banner } from '../../services/content.service';
 
 export default function HomeScreen() {
   const tabScrollHandler = useAnimatedScrollHandler({
@@ -48,6 +50,7 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [promos, setPromos] = useState<Promo[]>([]);
+  const [banners, setBanners] = useState<Banner[]>([]);
   const [points, setPoints] = useState<number | null>(null);
   const [redemptions, setRedemptions] = useState<PromoRedemption[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -56,8 +59,9 @@ export default function HomeScreen() {
   const isFocused = useIsFocused();
 
   const loadHomeData = useCallback(async (forceRoutes = false) => {
-    const [promoRes, pointsRes, redRes, bookingRes, routeRes] = await Promise.allSettled([
+    const [promoRes, bannerRes, pointsRes, redRes, bookingRes, routeRes] = await Promise.allSettled([
       PromotionService.list(),
+      ContentService.getBanners(),
       PointsService.getMyPoints(),
       PromotionService.myRedemptions(),
       BookingService.listMine(),
@@ -65,6 +69,7 @@ export default function HomeScreen() {
     ]);
 
     if (promoRes.status === 'fulfilled') setPromos(promoRes.value);
+    if (bannerRes.status === 'fulfilled') setBanners(bannerRes.value);
     if (pointsRes.status === 'fulfilled') setPoints(pointsRes.value.balance);
     if (redRes.status === 'fulfilled') {
       const current = Date.now();
@@ -151,6 +156,25 @@ export default function HomeScreen() {
     router.replace('/auth');
   };
 
+  const bannerPressHandler = (b: Banner): (() => void) | undefined => {
+    switch (b.link_type) {
+      case 'promo':
+        return b.link_target
+          ? () => router.push({ pathname: '/promo/[id]', params: { id: b.link_target } })
+          : undefined;
+      case 'route':
+        return b.link_target
+          ? () => router.push({ pathname: '/pesan', params: { routeId: b.link_target } })
+          : undefined;
+      case 'url':
+        return b.link_target
+          ? () => void Linking.openURL(b.link_target)
+          : undefined;
+      default:
+        return undefined;
+    }
+  };
+
   const displayName = profile?.full_name || session?.user.email?.split('@')[0] || 'NYX Member';
   const pointsLabel =
     points === null ? '' : ` • ${points.toLocaleString('id-ID')} poin`;
@@ -183,6 +207,18 @@ export default function HomeScreen() {
         label: 'Bantuan',
         sub: 'Panduan',
         onPress: () => router.push({ pathname: '/info/[slug]', params: { slug: 'bantuan' } }),
+      },
+      {
+        icon: 'location-outline',
+        label: 'Destinasi',
+        sub: 'Pelabuhan',
+        onPress: () => router.push('/destinasi' as Href),
+      },
+      {
+        icon: 'boat-outline',
+        label: 'Armada',
+        sub: 'Kapal kami',
+        onPress: () => router.push('/armada' as Href),
       },
     ],
     [],
@@ -251,6 +287,25 @@ export default function HomeScreen() {
               </View>
             </Pressable>
           </FadeSlideIn>
+        ) : null}
+
+        {banners.length > 0 ? (
+          <View style={styles.sliderWrap}>
+            <SnapCardSlider
+              active={isFocused}
+              data={banners}
+              keyExtractor={(b) => b.id}
+              renderItem={(b) => (
+                <BannerCard
+                  tag="Promo"
+                  title={b.title}
+                  sub={b.subtitle}
+                  image={b.image_url ?? undefined}
+                  onPress={bannerPressHandler(b)}
+                />
+              )}
+            />
+          </View>
         ) : null}
 
         {promos.length > 0 ? (
@@ -518,11 +573,13 @@ const styles = StyleSheet.create({
   },
   quickGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     paddingHorizontal: Spacing.xl,
     gap: 12,
   },
   quickItem: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: '28%',
     alignItems: 'flex-start',
     backgroundColor: Colors.surfaceWhite,
     borderRadius: Radius.lg,

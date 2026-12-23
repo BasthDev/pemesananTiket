@@ -50,6 +50,8 @@ export default function RootLayout() {
                   <Stack.Screen name="booking/[id]" />
                   <Stack.Screen name="payment/[id]" />
                   <Stack.Screen name="info/[slug]" />
+                  <Stack.Screen name="destinasi" />
+                  <Stack.Screen name="armada" />
                 </Stack>
               </View>
             </View>
