@@ -50,6 +50,22 @@ interface LegContentProps {
   duration?: string;
   fromName?: string;
   toName?: string;
+  isLast?: boolean;
+}
+
+function LegRow(props: LegContentProps) {
+  const { isLast, label } = props;
+  return (
+    <View style={styles.legRow}>
+      <View style={styles.legRail}>
+        <View style={[styles.legDot, isLast && styles.legDotEnd]} />
+        {!isLast ? <View style={styles.legLine} /> : null}
+      </View>
+      <View style={[styles.legContentWrap, isLast && styles.legContentWrapLast]}>
+        <LegContent {...props} />
+      </View>
+    </View>
+  );
 }
 
 function LegContent({
@@ -227,39 +243,30 @@ export default function BookingDetailScreen() {
             </Text>
 
             <View style={styles.itinerary}>
-              <View style={styles.legRail}>
-                <View style={styles.legDot} />
-                {booking.return_departure_date ? (
-                  <>
-                    <View style={styles.legLine} />
-                    <View style={[styles.legDot, styles.legDotEnd]} />
-                  </>
-                ) : null}
-              </View>
-              <View style={styles.legBody}>
-                <LegContent
-                  label="Pergi"
-                  dateISO={booking.departure_date}
-                  depart={sailing?.depart}
-                  arrive={sailing?.arrive}
-                  carrier={sailing?.carrier}
-                  duration={sailing?.duration}
-                  fromName={route?.from}
-                  toName={route?.to}
+              <LegRow
+                label="Pergi"
+                dateISO={booking.departure_date}
+                depart={sailing?.depart}
+                arrive={sailing?.arrive}
+                carrier={sailing?.carrier}
+                duration={sailing?.duration}
+                fromName={route?.from}
+                toName={route?.to}
+                isLast={!booking.return_departure_date}
+              />
+              {booking.return_departure_date ? (
+                <LegRow
+                  label="Pulang"
+                  dateISO={booking.return_departure_date}
+                  depart={retSailing?.depart}
+                  arrive={retSailing?.arrive}
+                  carrier={retSailing?.carrier}
+                  duration={retSailing?.duration}
+                  fromName={route?.to}
+                  toName={route?.from}
+                  isLast
                 />
-                {booking.return_departure_date ? (
-                  <LegContent
-                    label="Pulang"
-                    dateISO={booking.return_departure_date}
-                    depart={retSailing?.depart}
-                    arrive={retSailing?.arrive}
-                    carrier={retSailing?.carrier}
-                    duration={retSailing?.duration}
-                    fromName={route?.to}
-                    toName={route?.from}
-                  />
-                ) : null}
-              </View>
+              ) : null}
             </View>
           </View>
         </FadeSlideIn>
@@ -554,8 +561,10 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   itinerary: {
-    flexDirection: 'row',
     marginTop: 16,
+  },
+  legRow: {
+    flexDirection: 'row',
   },
   legRail: {
     width: 20,
@@ -566,23 +575,27 @@ const styles = StyleSheet.create({
     height: 10,
     borderRadius: 5,
     backgroundColor: Colors.primary,
-    marginTop: 5,
+    marginTop: 3,
   },
   legDotEnd: {
     backgroundColor: Colors.textSecondary,
   },
   legLine: {
-    flex: 1,
     width: 2,
+    flex: 1,
     backgroundColor: Colors.borderCard,
     marginVertical: 4,
   },
-  legBody: {
+  legContentWrap: {
     flex: 1,
-    gap: 20,
+    paddingBottom: 24,
+  },
+  legContentWrapLast: {
+    paddingBottom: 0,
   },
   legContent: {
     gap: 2,
+    paddingRight: 8,
   },
   legHeadRow: {
     flexDirection: 'row',
