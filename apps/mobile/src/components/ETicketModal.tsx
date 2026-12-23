@@ -229,7 +229,7 @@ export default function ETicketModal({
           ) : (
             <FadeSlideIn beginY={16}>
               <LegTicket
-                legLabel="E-Tiket"
+                legLabel="Tiket Pergi"
                 qrValue={`${code}-OUT`}
                 code={`${code}-OUT`}
                 scannedAt={booking.outbound_scanned_at}
