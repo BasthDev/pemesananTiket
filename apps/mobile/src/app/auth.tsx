@@ -286,10 +286,12 @@ export default function AuthScreen() {
     }
   };
 
-  // Login: hero + sheet 50/50. Register: halaman putih penuh.
+  // Login: hero + sheet yang overlap KE ATAS menutupi bagian bawah
+  // hero (sheet lebih tinggi dari 50%). Register: full white.
   const pageH = pagerH > 0 ? pagerH : windowHeight;
   const heroH = Math.round(pageH * 0.5);
-  const sheetH = pageH - heroH;
+  const SHEET_OVERLAP = 56;
+  const sheetH = pageH - heroH + SHEET_OVERLAP;
 
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.screen}>
