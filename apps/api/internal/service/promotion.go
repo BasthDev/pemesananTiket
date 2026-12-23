@@ -42,9 +42,11 @@ func (s *PromotionService) ListActive(ctx context.Context) ([]domain.Promotion, 
 	if s.active != nil && time.Since(s.activeAt) < promoListTTL {
 		out := s.active
 		s.mu.RUnlock()
+		cacheHit("promotions")
 		return out, nil
 	}
 	s.mu.RUnlock()
+	cacheMiss("promotions")
 
 	p, err := s.repo.ListActive(ctx)
 	if err != nil {

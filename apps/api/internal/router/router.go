@@ -1,6 +1,7 @@
 package router
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -85,7 +86,8 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 			_, _ = w.Write([]byte(`{"status":"db_down"}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"status":"ok","db":"connected"}`))
+		stats, _ := json.Marshal(service.CacheStats())
+		_, _ = w.Write([]byte(`{"status":"ok","db":"connected","cache":` + string(stats) + `}`))
 	})
 
 	mux.Handle("GET /api/v1/profile", authMW(http.HandlerFunc(profHandler.GetMyProfile)))

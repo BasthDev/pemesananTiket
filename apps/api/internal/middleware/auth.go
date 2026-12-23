@@ -27,9 +27,10 @@ type AuthUser struct {
 }
 
 var (
-	jwksMu   sync.RWMutex
-	jwksKeys = map[string]*ecdsa.PublicKey{}
-	jwksExp  time.Time
+	jwksMu    sync.RWMutex
+	jwksKeys  = map[string]*ecdsa.PublicKey{}
+	jwksExp   time.Time
+	jwksFetch sync.Mutex // singleflight — rotasi key tidak men-stampede endpoint JWKS
 )
 
 func writeAuthError(w http.ResponseWriter, msg string) {
@@ -42,6 +43,20 @@ func getECKey(sbURL, kid string) (*ecdsa.PublicKey, error) {
 	jwksMu.RLock()
 	k, ok := jwksKeys[kid]
 	valid := time.Now().Before(jwksExp)
+	jwksMu.RUnlock()
+	if ok && valid {
+		return k, nil
+	}
+
+	// Singleflight: hanya satu goroutine yang fetch JWKS; yang lain menunggu
+	// lalu membaca cache hasil fetch tersebut.
+	jwksFetch.Lock()
+	defer jwksFetch.Unlock()
+
+	// Setelah menunggu, cek ulang — goroutine lain mungkin sudah refresh.
+	jwksMu.RLock()
+	k, ok = jwksKeys[kid]
+	valid = time.Now().Before(jwksExp)
 	jwksMu.RUnlock()
 	if ok && valid {
 		return k, nil

@@ -82,7 +82,7 @@ const ROUTES_TTL_MS = 60 * 1000;
 // Data routes dipersist agar app restart langsung menampilkan jadwal
 // tanpa loading — background refresh tetap jalan (SWR).
 const ROUTES_PERSIST_KEY = 'routes';
-const ROUTES_PERSIST_TTL_MS = 10 * 60 * 1000;
+const ROUTES_PERSIST_TTL_MS = 5 * 60 * 1000;
 let routesCache: { ts: number; data: FerryRoute[] } | null = null;
 let routesInflight: Promise<FerryRoute[]> | null = null;
 

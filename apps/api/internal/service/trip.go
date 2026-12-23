@@ -40,7 +40,7 @@ type TripService struct {
 	repo    *repository.TripRepository
 	content *repository.ContentRepository // untuk validasi vessel_id
 
-	cacheMu   sync.RWMutex
+	cacheMu     sync.RWMutex
 	routesCache []domain.RouteWithSailings
 	routesAt    time.Time
 }
@@ -67,9 +67,11 @@ func (s *TripService) ListRoutes(ctx context.Context) ([]domain.RouteWithSailing
 	if s.routesCache != nil && time.Since(s.routesAt) < routesCacheTTL {
 		out := s.routesCache
 		s.cacheMu.RUnlock()
+		cacheHit("trips/routes")
 		return out, nil
 	}
 	s.cacheMu.RUnlock()
+	cacheMiss("trips/routes")
 
 	routes, err := s.repo.ListRoutesWithSailings(ctx)
 	if err != nil {

@@ -49,9 +49,11 @@ func (s *ContentService) ListBanners(ctx context.Context) ([]domain.Banner, erro
 	if s.banners != nil && time.Since(s.bannersAt) < contentCacheTTL {
 		out := s.banners
 		s.mu.RUnlock()
+		cacheHit("banners")
 		return out, nil
 	}
 	s.mu.RUnlock()
+	cacheMiss("banners")
 
 	b, err := s.repo.ListActiveBanners(ctx, time.Now())
 	if err != nil {
@@ -148,9 +150,11 @@ func (s *ContentService) ListPorts(ctx context.Context) ([]domain.Port, error) {
 	if s.ports != nil && time.Since(s.portsAt) < contentCacheTTL {
 		out := s.ports
 		s.mu.RUnlock()
+		cacheHit("ports")
 		return out, nil
 	}
 	s.mu.RUnlock()
+	cacheMiss("ports")
 
 	p, err := s.repo.ListPorts(ctx, true)
 	if err != nil {
@@ -209,9 +213,11 @@ func (s *ContentService) ListVessels(ctx context.Context) ([]domain.Vessel, erro
 	if s.vessels != nil && time.Since(s.vesselsAt) < contentCacheTTL {
 		out := s.vessels
 		s.mu.RUnlock()
+		cacheHit("vessels")
 		return out, nil
 	}
 	s.mu.RUnlock()
+	cacheMiss("vessels")
 
 	v, err := s.repo.ListVessels(ctx, true)
 	if err != nil {
