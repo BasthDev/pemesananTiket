@@ -137,10 +137,29 @@ Kode status: `400` input tidak valid · `401` token tidak valid · `402` poin ti
 | `capacity_total` | kapasitas maksimum per kelas |
 | `available` | alias `capacity` (sisa kursi) untuk client |
 | `days_of_week` | `null`/kosong = tiap hari; `[0..6]` = Min..Sab |
-| `class_prices` | harga per kelas (`Ekonomi`, `Kabin`, `Suite`) |
+| `class_prices` | harga per kelas — key = nama kelas (lihat §3.2) |
 | `carrier` | nama kapal |
 
 Hanya rute & jadwal `active = true` dan dalam `days_of_week` yang muncul.
+
+### 3.2 Daftar Kelas Kapal
+
+- **Endpoint:** `GET /api/v1/trips/classes`
+- **Auth:** Bearer JWT
+- **Response `200 OK`:**
+```json
+{ "classes": ["Ekonomi", "Kabin", "Suite"] }
+```
+
+**Semantik:** kelas **bukan whitelist di kode** — daftar ini adalah union key
+`class_prices`/`capacity`/`capacity_total` dari semua `sailings` aktif.
+Admin menambah kelas baru cukup dengan memasukkan key baru di `class_prices`
+saat create/update sailing; kelas langsung muncul di sini dan bisa dipakai
+untuk booking, promo redeem, dan upgrade kelas.
+
+Validasi kelas saat booking/upgrade/redeem dilakukan **per-sailing** terhadap
+key `capacity`/`class_prices` jadwal terkait — kelas yang tidak ada di salah
+satu leg roundtrip ditolak `400`.
 
 ---
 
@@ -481,7 +500,7 @@ DELETE /api/v1/admin/sailings/{id}  → hapus (409 bila sudah ada booking)
 
 **Semantik `capacity` saat update:** diinterpretasikan sebagai **total kursi baru** per kelas. Server menghitung `sisa = total_baru − terjual` per kelas → kursi terjual tidak pernah hilang/terhitung dobel. `capacity_total` di DB = maks, `capacity` = sisa real-time.
 
-**Validasi:** format jam `HH:MM[:SS]`, kelas ∈ {`Ekonomi`,`Kabin`,`Suite`}, `days_of_week` ⊆ 0–6, unique `(route_id, depart_time)` → `400` bila duplikat.
+**Validasi:** format jam `HH:MM[:SS]`, key kelas non-kosong & harga ≥ 0 (kelas = data, lihat §3.2), `days_of_week` ⊆ 0–6, unique `(route_id, depart_time)` → `400` bila duplikat.
 
 ### 7.4 Check-in / Scan Tiket
 
@@ -522,6 +541,34 @@ Scan QR e-tiket di pelabuhan. Payload yang didukung:
 - `invalid_leg` — scan `RET` pada tiket oneway
 
 Scan leg dicatat atomik di `outbound_scanned_at` / `return_scanned_at` — scan ganda mustahil (single `UPDATE ... WHERE scanned_at IS NULL`). Kode booking `NYX-XXXXXX` (alfabet tanpa 0/O/1/I) unik per booking, muncul di semua response booking (`code`, `outbound_scanned_at`, `return_scanned_at`).
+
+### 7.5 Payment Admin — Refund Queue & Retry
+
+```
+GET  /api/v1/admin/payments/refund-queue            → antrian refund gagal
+POST /api/v1/admin/payments/{orderID}/retry-refund  → retry refund gateway
+```
+
+**Refund queue** me-list semua `payment_transactions` berstatus
+`refund_required` (refund ke gateway gagal — kursi sudah lepas, uang user
+belum kembali). Response: `{ "items": [ { payment_transaction + booking_code } ] }`
+urut terlama dulu. Web admin harus memonitor ini — item yang muncul berarti
+ada dana user yang tertahan.
+
+**Retry refund** menjalankan ulang refund ke gateway untuk satu order.
+Keamanan idempotency:
+
+- Nominal = `refund_pending_amount` yang tersimpan saat kegagalan pertama
+  (migration 017) → `refund_key` yang dikirim ke Midtrans **identik** dengan
+  percobaan awal → provider mendedupe, over-refund mustahil.
+- Respons duplikat dari Midtrans dikenali sebagai sukses (`ErrRefundDuplicate`)
+  → status DB disinkronkan, bukan stuck `refund_required`.
+- Hanya untuk tx `refund_required`; order lain → `404`.
+
+**SOP refund manual via dashboard Midtrans:** JIKA admin refund manual lewat
+dashboard gateway, WAJIB update status transaksi di DB/system kami setelahnya
+— refund_key dashboard bukan key sistem, jadi `retry-refund` tidak akan
+mendeteksinya sebagai duplikat dan bisa double-refund.
 
 ---
 
