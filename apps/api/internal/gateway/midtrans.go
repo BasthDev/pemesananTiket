@@ -366,16 +366,23 @@ func (m *Midtrans) refundURL(orderID string) string {
 
 // RefundTransaction memanggil Midtrans Refund API untuk mengembalikan
 // dana ke sumber pembayaran semula (e-wallet, VA, kartu).
-// refund_key harus unik per percobaan refund.
-func (m *Midtrans) RefundTransaction(ctx context.Context, orderID string, amount int, reason string) error {
+// refundKey harus deterministik per logical refund — dipakai ulang saat
+// retry supaya Midtrans menolak duplikat, bukan refund dua kali.
+func (m *Midtrans) RefundTransaction(ctx context.Context, orderID string, amount int, reason, refundKey string) error {
 	if reason == "" {
 		reason = "Refund NYX"
 	}
 	if len(reason) > 255 {
 		reason = reason[:255]
 	}
+	if refundKey == "" {
+		refundKey = fmt.Sprintf("%s-refund-%d", orderID, time.Now().Unix())
+	}
+	if len(refundKey) > 50 {
+		refundKey = refundKey[:50]
+	}
 	body, err := json.Marshal(map[string]any{
-		"refund_key": fmt.Sprintf("%s-refund-%d", orderID, time.Now().Unix()),
+		"refund_key": refundKey,
 		"amount":     strconv.Itoa(amount),
 		"reason":     reason,
 	})

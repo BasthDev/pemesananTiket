@@ -587,7 +587,7 @@ func (s *AdjustmentService) executeRefunds(ctx context.Context, adjID string, pa
 			anyRequired = true
 			continue
 		}
-		if err := s.refunder.RefundTransaction(ctx, t.OrderID, amount, "refund tiket oleh user"); err != nil {
+		if err := s.refunder.RefundTransaction(ctx, t.OrderID, amount, "refund tiket oleh user", refundKey(t.OrderID, t.RefundedAmount)); err != nil {
 			log.Printf("adjustment refund booking %s tx %s: GAGAL (%v) — REFUND REQUIRED", bookingID, t.OrderID, err)
 			_ = s.payments.MarkStatus(ctx, s.db, t.ID, "refund_required", nil)
 			anyRequired = true
@@ -885,7 +885,7 @@ func (s *AdjustmentService) refundDifference(ctx context.Context, userID, bookin
 			log.Printf("refundDifference booking %s tx %s: REFUND REQUIRED (%d)", bookingID, t.OrderID, portion)
 			continue
 		}
-		if err := s.refunder.RefundTransaction(ctx, t.OrderID, portion, "selisih perubahan tiket"); err != nil {
+		if err := s.refunder.RefundTransaction(ctx, t.OrderID, portion, "selisih perubahan tiket", refundKey(t.OrderID, t.RefundedAmount)); err != nil {
 			log.Printf("refundDifference booking %s tx %s: GAGAL (%v) — REFUND REQUIRED", bookingID, t.OrderID, err)
 			_ = s.payments.MarkStatus(ctx, s.db, t.ID, "refund_required", nil)
 			continue
@@ -1022,7 +1022,7 @@ func (s *AdjustmentService) tryRefundTx(ctx context.Context, txRow *domain.Payme
 		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refund_required", nil)
 		return
 	}
-	if err := s.refunder.RefundTransaction(ctx, txRow.OrderID, txRow.GrossAmount, reason); err != nil {
+	if err := s.refunder.RefundTransaction(ctx, txRow.OrderID, txRow.GrossAmount, reason, refundKey(txRow.OrderID, txRow.RefundedAmount)); err != nil {
 		log.Printf("payment %s booking %s: auto-refund GAGAL (%v) — REFUND REQUIRED", txRow.OrderID, txRow.BookingID, err)
 		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refund_required", nil)
 		return

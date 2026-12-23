@@ -166,6 +166,53 @@ func (r *PaymentRepository) ExpirePendingByBooking(ctx context.Context, q DBTX, 
 	return err
 }
 
+// RefundQueueItem adalah transaksi yang butuh tindakan admin (mis.
+// status 'refund_required') lengkap dengan kode booking untuk konteks.
+type RefundQueueItem struct {
+	Tx          domain.PaymentTransaction
+	BookingCode string
+}
+
+// ListRefundQueue mengambil transaksi dengan status tertentu (default
+// 'refund_required') untuk antrian kerja admin, terurut terlama dulu.
+func (r *PaymentRepository) ListRefundQueue(ctx context.Context, status string, limit int) ([]RefundQueueItem, error) {
+	if status == "" {
+		status = "refund_required"
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	rows, err := r.db.Query(ctx, `
+		SELECT t.id, t.booking_id, t.user_id, t.order_id, t.method, t.channel_order_id,
+			t.gross_amount, t.fee_amount, t.status, t.payment_url, t.gateway_response,
+			t.adjustment_id, t.refunded_amount, t.paid_at, t.created_at, t.updated_at,
+			COALESCE(b.code, '')
+		FROM public.payment_transactions t
+		LEFT JOIN public.bookings b ON b.id = t.booking_id
+		WHERE t.status = $1
+		ORDER BY t.updated_at ASC
+		LIMIT $2
+	`, status, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []RefundQueueItem{}
+	for rows.Next() {
+		var it RefundQueueItem
+		t := &it.Tx
+		if err := rows.Scan(&t.ID, &t.BookingID, &t.UserID, &t.OrderID, &t.Method,
+			&t.ChannelOrderID, &t.GrossAmount, &t.FeeAmount, &t.Status,
+			&t.PaymentURL, &t.GatewayResponse, &t.AdjustmentID, &t.RefundedAmount,
+			&t.PaidAt, &t.CreatedAt, &t.UpdatedAt, &it.BookingCode); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
 // MarkStatus transisi status transaksi (paid/failed/expired/refunded).
 func (r *PaymentRepository) MarkStatus(ctx context.Context, q DBTX, id, status string, channelOrderID *string) error {
 	_, err := q.Exec(ctx, `

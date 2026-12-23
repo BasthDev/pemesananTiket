@@ -78,5 +78,8 @@ type SnapVerifier interface {
 type Refunder interface {
 	// RefundTransaction mengembalikan Amount (IDR) untuk OrderID.
 	// reason dicatat di dashboard provider untuk audit.
-	RefundTransaction(ctx context.Context, orderID string, amount int, reason string) error
+	// refundKey WAJIB deterministik per logical refund (mis.
+	// orderID+refunded_amount): retry memakai key yang sama agar provider
+	// bisa dedupe dan tidak terjadi double refund.
+	RefundTransaction(ctx context.Context, orderID string, amount int, reason, refundKey string) error
 }

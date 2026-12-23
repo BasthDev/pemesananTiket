@@ -59,7 +59,9 @@ type HoldBookingInput struct {
 	TripType      string      `json:"trip_type"`      // oneway | roundtrip
 	Class         string      `json:"class"`
 	Passengers    []Passenger `json:"passengers"`
-	Qty           int         `json:"qty"`
+	// Qty opsional: bila dikirim harus integer > 0 dan sama dengan
+	// len(passengers). Server selalu menurunkan qty dari passengers.
+	Qty           *int        `json:"qty"`
 	RedemptionID  *string     `json:"redemption_id"`
 	// Return leg (roundtrip only). Both must be set together.
 	ReturnSailingID     *string `json:"return_sailing_id"`

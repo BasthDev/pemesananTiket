@@ -244,6 +244,13 @@ func (s *PaymentService) GetTransactionForUser(ctx context.Context, userID, orde
 	return tx, nil
 }
 
+// ListRefundQueue mengembalikan antrian transaksi yang refund gateway-nya
+// gagal (status 'refund_required') untuk ditangani manual admin —
+// mencegah refund yatim (kursi sudah dilepas, uang belum kembali).
+func (s *PaymentService) ListRefundQueue(ctx context.Context) ([]repository.RefundQueueItem, error) {
+	return s.payments.ListRefundQueue(ctx, "refund_required", 200)
+}
+
 // SimulateSettle mensimulasikan settlement untuk transaksi test gateway.
 // HANYA untuk development (PAYMENT_PROVIDER=test) — melewati logic settle
 // yang sama dengan webhook asli: PayBooking + poin + idempotency.
@@ -393,6 +400,13 @@ func (s *PaymentService) settle(ctx context.Context, txRow *domain.PaymentTransa
 	return s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID)
 }
 
+// refundKey deterministik per logical refund: refunded_amount hanya
+// bertambah setelah refund sukses, jadi retry atas refund yang sama
+// memakai key yang sama — provider menolak duplikat, bukan refund ganda.
+func refundKey(orderID string, refundedAmount int) string {
+	return fmt.Sprintf("%s-r%d", orderID, refundedAmount)
+}
+
 // tryRefund mengembalikan dana ke sumber pembayaran via gateway.
 // Sukses → status 'refunded'. Gagal/tidak support (mis. VA tertentu) →
 // status 'refund_required' + log untuk ditangani manual admin.
@@ -404,7 +418,7 @@ func (s *PaymentService) tryRefund(ctx context.Context, txRow *domain.PaymentTra
 		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refund_required", nil)
 		return
 	}
-	if err := s.refunder.RefundTransaction(ctx, txRow.OrderID, txRow.GrossAmount, reason); err != nil {
+	if err := s.refunder.RefundTransaction(ctx, txRow.OrderID, txRow.GrossAmount, reason, refundKey(txRow.OrderID, txRow.RefundedAmount)); err != nil {
 		log.Printf("payment %s booking %s: auto-refund GAGAL (%v) — REFUND REQUIRED manual", txRow.OrderID, txRow.BookingID, err)
 		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refund_required", nil)
 		return

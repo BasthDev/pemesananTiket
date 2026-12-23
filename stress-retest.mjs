@@ -142,6 +142,12 @@ async function main() {
   const pt = sql(`SELECT status, refunded_amount, gross_amount FROM public.payment_transactions WHERE booking_id='${bid}'`);
   record('adjustment', 'payment_transactions setelah refund', true, JSON.stringify(pt));
 
+  // 4b) admin refund queue endpoint
+  const rq = await apiReq('GET', '/admin/payments/refund-queue', { token: adminToken });
+  record('admin', 'GET refund-queue → 200 + items', rq.status === 200 && Array.isArray(rq.json?.items), `status=${rq.status}`);
+  const rqU = await apiReq('GET', '/admin/payments/refund-queue', { token });
+  record('admin', 'refund-queue oleh user biasa → 403', rqU.status === 403, `status=${rqU.status}`);
+
   // 5) promo create dengan trip_types diisi vs kosong
   const mkP1 = await apiReq('POST', '/admin/promotions', {
     token: adminToken,
@@ -173,6 +179,13 @@ async function main() {
   const qtyOk = await apiReq('POST', '/bookings/hold', { token, body: { ...holdBody, qty: 1 } });
   record('booking', 'qty=1 dgn 1 pax → 201', qtyOk.status === 201, `status=${qtyOk.status}`, qtyOk.ms);
   if (qtyOk.json?.id) await apiReq('POST', `/bookings/${qtyOk.json.id}/cancel`, { token });
+  const qtyZero = await apiReq('POST', '/bookings/hold', { token, body: { ...holdBody, qty: 0 } });
+  record('booking', 'qty=0 eksplisit → 400', qtyZero.status === 400, `status=${qtyZero.status}`, qtyZero.ms);
+  if (qtyZero.json?.id) await apiReq('POST', `/bookings/${qtyZero.json.id}/cancel`, { token });
+  const { qty: _drop, ...noQty } = holdBody;
+  const noQtyR = await apiReq('POST', '/bookings/hold', { token, body: noQty });
+  record('booking', 'qty tidak dikirim → 201', noQtyR.status === 201, `status=${noQtyR.status}`, noQtyR.ms);
+  if (noQtyR.json?.id) await apiReq('POST', `/bookings/${noQtyR.json.id}/cancel`, { token });
 
   // 8) race: double refund paralel pada booking paid yang sama
   //    (booking `bid` sudah refunded di section 4 — buat booking paid baru)
@@ -206,6 +219,28 @@ async function main() {
     const codes = rr.map((x) => x.status);
     record('race', '10x redeem paralel (max_per_user=1) → tepat 1 sukses', okN === 1, `ok=${okN} statuses=${[...new Set(codes)].join(',')}`);
     await apiReq('DELETE', `/admin/promotions/${promoId}`, { token: adminToken });
+  }
+
+  // 9b) race: redeem BERBAYAR POIN paralel — saldo hanya cukup 1x.
+  //     Membuktikan GetBalanceForUpdate (INSERT..ON CONFLICT + SELECT FOR
+  //     UPDATE) benar-benar men-serialize redeem, termasuk user baru
+  //     tanpa baris user_points (missing-row scenario).
+  const promoPts = `rt-pts-${TS}`;
+  sql(`INSERT INTO public.user_points (user_id, balance) VALUES ('${userId}', 150)
+       ON CONFLICT (user_id) DO UPDATE SET balance = 150`);
+  const mkP = await apiReq('POST', '/admin/promotions', {
+    token: adminToken,
+    body: { id: promoPts, tag: 'RT', title: 'RT Points Promo', sub: 'x', detail: 'x', benefit_type: 'free_ticket', redeem_mode: 'points', point_costs: { Ekonomi: 100 }, trip_types: ['oneway'], max_passengers: 1, quota: 100, max_per_user: 10, active: true, sort_order: 996 },
+  });
+  record('race', 'setup points promo', mkP.status < 300, `status=${mkP.status}`);
+  if (mkP.status < 300) {
+    const pr = await Promise.all(Array.from({ length: 10 }, () =>
+      apiReq('POST', `/promotions/${promoPts}/redeem`, { token, body: { class: 'Ekonomi' } })));
+    const okN = pr.filter((x) => x.status === 200 || x.status === 201).length;
+    record('race', '10x redeem poin paralel (saldo 150, cost 100) → tepat 1 sukses', okN === 1, `ok=${okN} statuses=${[...new Set(pr.map((x) => x.status))].join(',')}`);
+    const bal = sql(`SELECT balance FROM public.user_points WHERE user_id='${userId}'`);
+    record('race', 'saldo poin akhir = 50 (tidak negatif/overspend)', bal[0]?.balance === 50, JSON.stringify(bal));
+    await apiReq('DELETE', `/admin/promotions/${promoPts}`, { token: adminToken });
   }
 
   // 10) race: pay paralel booking held yang sama → idempotent, 1 charge

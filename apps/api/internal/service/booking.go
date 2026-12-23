@@ -168,9 +168,9 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 			return nil, ErrInvalidInput
 		}
 	}
-	// qty opsional di payload, tapi bila dikirim harus cocok dengan jumlah
-	// penumpang — mencegah klien salah kira tiket yang dipesan.
-	if in.Qty != 0 && in.Qty != len(in.Passengers) {
+	// qty opsional di payload, tapi bila dikirim harus integer positif yang
+	// cocok dengan jumlah penumpang — mencegah klien salah kira tiket.
+	if in.Qty != nil && (*in.Qty <= 0 || *in.Qty != len(in.Passengers)) {
 		return nil, ErrInvalidInput
 	}
 	qty := len(in.Passengers)

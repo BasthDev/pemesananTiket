@@ -142,3 +142,16 @@ func (h *PaymentHandler) Notify(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`{"status":"ok"}`))
 }
+
+// AdminRefundQueue — GET /api/v1/admin/payments/refund-queue
+// Antrian transaksi berstatus 'refund_required': pembayaran sudah masuk
+// tapi refund gateway gagal → admin proses manual via dashboard Midtrans,
+// lalu tandai manual (update status) di DB.
+func (h *PaymentHandler) AdminRefundQueue(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.ListRefundQueue(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "gagal memuat antrian refund")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
