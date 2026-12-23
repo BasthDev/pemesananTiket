@@ -248,6 +248,13 @@ export default function AuthScreen() {
 
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.screen}>
+      {/* Tekstur background asli (bg.png) full-screen di belakang hero —
+          area di bawah hero tidak lagi putih polos */}
+      <Image
+        source={require('../../assets/images/bg.png')}
+        style={styles.bgScreen}
+        resizeMode="cover"
+      />
       {/* Gambar Hero Full Width tanpa opacity atas */}
       <View style={[styles.heroContainer, { width: windowWidth, height: heroHeight }]}>
         <Image
@@ -464,6 +471,14 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     overflow: 'hidden',
+  },
+  bgScreen: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    opacity: 0.2,
   },
   bgImage: {
     width: '100%',
