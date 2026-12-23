@@ -155,3 +155,21 @@ func (h *PaymentHandler) AdminRefundQueue(w http.ResponseWriter, r *http.Request
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
+
+// AdminRetryRefund — POST /api/v1/admin/payments/{orderID}/retry-refund
+// Memicu ulang refund gateway untuk tx 'refund_required'. Admin WAJIB
+// cek dashboard Midtrans dulu: refund_key deterministik membuat retry
+// aman dari double refund, tapi amount = sisa refundable penuh tx.
+func (h *PaymentHandler) AdminRetryRefund(w http.ResponseWriter, r *http.Request) {
+	orderID := r.PathValue("orderID")
+	if orderID == "" {
+		writeError(w, http.StatusBadRequest, "order_id wajib diisi")
+		return
+	}
+	tx, err := h.svc.RetryRefund(r.Context(), orderID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, tx)
+}

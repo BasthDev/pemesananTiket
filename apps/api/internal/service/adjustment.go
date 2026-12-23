@@ -587,7 +587,13 @@ func (s *AdjustmentService) executeRefunds(ctx context.Context, adjID string, pa
 			anyRequired = true
 			continue
 		}
-		if err := s.refunder.RefundTransaction(ctx, t.OrderID, amount, "refund tiket oleh user", refundKey(t.OrderID, t.RefundedAmount)); err != nil {
+		err := s.refunder.RefundTransaction(ctx, t.OrderID, amount, "refund tiket oleh user", refundKey(t.OrderID, t.RefundedAmount, amount))
+		switch {
+		case err == nil:
+		case errors.Is(err, gateway.ErrRefundDuplicate):
+			// Refund ini sudah tercatat di gateway (key sama) → sinkron DB.
+			log.Printf("adjustment refund booking %s tx %s: refund_key duplikat — gateway sudah refund", bookingID, t.OrderID)
+		default:
 			log.Printf("adjustment refund booking %s tx %s: GAGAL (%v) — REFUND REQUIRED", bookingID, t.OrderID, err)
 			_ = s.payments.MarkStatus(ctx, s.db, t.ID, "refund_required", nil)
 			anyRequired = true
@@ -885,7 +891,12 @@ func (s *AdjustmentService) refundDifference(ctx context.Context, userID, bookin
 			log.Printf("refundDifference booking %s tx %s: REFUND REQUIRED (%d)", bookingID, t.OrderID, portion)
 			continue
 		}
-		if err := s.refunder.RefundTransaction(ctx, t.OrderID, portion, "selisih perubahan tiket", refundKey(t.OrderID, t.RefundedAmount)); err != nil {
+		err := s.refunder.RefundTransaction(ctx, t.OrderID, portion, "selisih perubahan tiket", refundKey(t.OrderID, t.RefundedAmount, portion))
+		switch {
+		case err == nil:
+		case errors.Is(err, gateway.ErrRefundDuplicate):
+			log.Printf("refundDifference booking %s tx %s: refund_key duplikat — gateway sudah refund", bookingID, t.OrderID)
+		default:
 			log.Printf("refundDifference booking %s tx %s: GAGAL (%v) — REFUND REQUIRED", bookingID, t.OrderID, err)
 			_ = s.payments.MarkStatus(ctx, s.db, t.ID, "refund_required", nil)
 			continue
@@ -1022,11 +1033,17 @@ func (s *AdjustmentService) tryRefundTx(ctx context.Context, txRow *domain.Payme
 		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refund_required", nil)
 		return
 	}
-	if err := s.refunder.RefundTransaction(ctx, txRow.OrderID, txRow.GrossAmount, reason, refundKey(txRow.OrderID, txRow.RefundedAmount)); err != nil {
+	err := s.refunder.RefundTransaction(ctx, txRow.OrderID, txRow.GrossAmount, reason, refundKey(txRow.OrderID, txRow.RefundedAmount, txRow.GrossAmount))
+	switch {
+	case err == nil:
+	case errors.Is(err, gateway.ErrRefundDuplicate):
+		log.Printf("payment %s booking %s: refund_key duplikat — gateway sudah refund, sinkron DB", txRow.OrderID, txRow.BookingID)
+	default:
 		log.Printf("payment %s booking %s: auto-refund GAGAL (%v) — REFUND REQUIRED", txRow.OrderID, txRow.BookingID, err)
 		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refund_required", nil)
 		return
 	}
+	_ = s.payments.AddRefundedAmount(ctx, s.db, txRow.ID, txRow.GrossAmount)
 	_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refunded", nil)
 }
 

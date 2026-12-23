@@ -147,6 +147,10 @@ async function main() {
   record('admin', 'GET refund-queue → 200 + items', rq.status === 200 && Array.isArray(rq.json?.items), `status=${rq.status}`);
   const rqU = await apiReq('GET', '/admin/payments/refund-queue', { token });
   record('admin', 'refund-queue oleh user biasa → 403', rqU.status === 403, `status=${rqU.status}`);
+  const rrU = await apiReq('POST', '/admin/payments/NYX-NONEXISTENT/retry-refund', { token: adminToken });
+  record('admin', 'retry-refund order ngawur → 404', rrU.status === 404, `status=${rrU.status}`);
+  const rrB = await apiReq('POST', '/admin/payments/NYX-NONEXISTENT/retry-refund', { token });
+  record('admin', 'retry-refund oleh user biasa → 403', rrB.status === 403, `status=${rrB.status}`);
 
   // 5) promo create dengan trip_types diisi vs kosong
   const mkP1 = await apiReq('POST', '/admin/promotions', {

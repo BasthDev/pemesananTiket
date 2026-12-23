@@ -7,13 +7,27 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// ErrRefundDuplicate dikembalikan bila Midtrans menolak refund karena
+// refund_key sudah pernah dipakai — artinya refund yang sama SUDAH
+// tercatat di gateway. Caller wajib memperlakukannya sebagai sukses
+// (sinkronkan DB), bukan kegagalan.
+var ErrRefundDuplicate = errors.New("midtrans: refund_key sudah dipakai (refund duplikat)")
+
+// Pola body error Midtrans untuk refund_key duplikat. SENGAJA ketat:
+// harus menyebut refund_key DAN indikasi duplikat — error lain seperti
+// "transaction not found" (order belum paid) TIDAK boleh dianggap
+// duplikat karena artinya refund memang belum terjadi.
+var refundDupRe = regexp.MustCompile(`(?i)refund[ _]?key.{0,60}(already|duplicat|used|exist)|(already|duplicat|used|exist).{0,60}refund[ _]?key`)
 
 // Midtrans mengimplementasikan Gateway via Midtrans Snap API.
 // Docs: https://docs.midtrans.com/reference
@@ -408,9 +422,22 @@ func (m *Midtrans) RefundTransaction(ctx context.Context, orderID string, amount
 		return err
 	}
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("midtrans refund error %d: %s", resp.StatusCode, raw.String())
+		body := raw.String()
+		// Refund sebelumnya sudah tercatat di gateway (key sama) → ini
+		// bukan kegagalan; caller menandai DB sesuai status gateway.
+		if refundDupRe.MatchString(body) {
+			return fmt.Errorf("%w: %s", ErrRefundDuplicate, truncate(body, 200))
+		}
+		return fmt.Errorf("midtrans refund error %d: %s", resp.StatusCode, body)
 	}
 	return nil
+}
+
+func truncate(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
 }
 
 // VerifySignature memvalidasi signature_key webhook:

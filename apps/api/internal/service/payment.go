@@ -251,6 +251,48 @@ func (s *PaymentService) ListRefundQueue(ctx context.Context) ([]repository.Refu
 	return s.payments.ListRefundQueue(ctx, "refund_required", 200)
 }
 
+// RetryRefund memproses ulang satu transaksi 'refund_required' atas
+// perintah admin (setelah cek dashboard gateway). refund_key deterministik
+// yang sama dengan formula percobaan awal → bila refund sebenarnya sudah
+// masuk di gateway, provider menolak duplikat dan kita sinkronkan DB.
+// Catatan: amount retry = sisa refundable penuh tx ini; bila percobaan
+// awal adalah partial refund lintas multi-tx, alokasi porsi awal tidak
+// disimpan — admin wajib verifikasi dashboard Midtrans sebelum retry.
+func (s *PaymentService) RetryRefund(ctx context.Context, orderID string) (*domain.PaymentTransaction, error) {
+	txRow, err := s.payments.GetByOrderID(ctx, orderID)
+	if err != nil {
+		return nil, err
+	}
+	if txRow == nil {
+		return nil, ErrNotFound
+	}
+	if txRow.Status != "refund_required" {
+		return nil, ErrInvalidState
+	}
+	remaining := txRow.GrossAmount - txRow.RefundedAmount
+	if remaining <= 0 {
+		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refunded", nil)
+		return txRow, nil
+	}
+	if s.refunder == nil {
+		return nil, ErrInvalidState
+	}
+	err = s.refunder.RefundTransaction(ctx, txRow.OrderID, remaining,
+		"retry refund manual admin", refundKey(txRow.OrderID, txRow.RefundedAmount, remaining))
+	if err != nil && !errors.Is(err, gateway.ErrRefundDuplicate) {
+		return nil, fmt.Errorf("gateway refund: %w", err)
+	}
+	_ = s.payments.AddRefundedAmount(ctx, s.db, txRow.ID, remaining)
+	newStatus := "paid"
+	if txRow.RefundedAmount+remaining >= txRow.GrossAmount {
+		newStatus = "refunded"
+	}
+	_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, newStatus, nil)
+	txRow.RefundedAmount += remaining
+	txRow.Status = newStatus
+	return txRow, nil
+}
+
 // SimulateSettle mensimulasikan settlement untuk transaksi test gateway.
 // HANYA untuk development (PAYMENT_PROVIDER=test) — melewati logic settle
 // yang sama dengan webhook asli: PayBooking + poin + idempotency.
@@ -401,10 +443,11 @@ func (s *PaymentService) settle(ctx context.Context, txRow *domain.PaymentTransa
 }
 
 // refundKey deterministik per logical refund: refunded_amount hanya
-// bertambah setelah refund sukses, jadi retry atas refund yang sama
-// memakai key yang sama — provider menolak duplikat, bukan refund ganda.
-func refundKey(orderID string, refundedAmount int) string {
-	return fmt.Sprintf("%s-r%d", orderID, refundedAmount)
+// bertambah setelah refund sukses dan amount membedakan partial refund
+// bernominal sama. Retry atas refund yang sama memakai key sama —
+// provider dedupe (ErrRefundDuplicate → disinkronkan sebagai sukses).
+func refundKey(orderID string, refundedAmount, amount int) string {
+	return fmt.Sprintf("%s-r%d-%d", orderID, refundedAmount, amount)
 }
 
 // tryRefund mengembalikan dana ke sumber pembayaran via gateway.
@@ -418,12 +461,20 @@ func (s *PaymentService) tryRefund(ctx context.Context, txRow *domain.PaymentTra
 		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refund_required", nil)
 		return
 	}
-	if err := s.refunder.RefundTransaction(ctx, txRow.OrderID, txRow.GrossAmount, reason, refundKey(txRow.OrderID, txRow.RefundedAmount)); err != nil {
+	err := s.refunder.RefundTransaction(ctx, txRow.OrderID, txRow.GrossAmount, reason, refundKey(txRow.OrderID, txRow.RefundedAmount, txRow.GrossAmount))
+	switch {
+	case err == nil:
+	case errors.Is(err, gateway.ErrRefundDuplicate):
+		// Key sama = refund ini sudah tercatat di gateway sebelumnya
+		// (mis. response putus sebelum DB ter-update) → sinkron, bukan gagal.
+		log.Printf("payment %s booking %s: refund_key duplikat — gateway sudah refund, sinkron DB", txRow.OrderID, txRow.BookingID)
+	default:
 		log.Printf("payment %s booking %s: auto-refund GAGAL (%v) — REFUND REQUIRED manual", txRow.OrderID, txRow.BookingID, err)
 		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refund_required", nil)
 		return
 	}
 	log.Printf("payment %s booking %s: auto-refund SUKSES (%s)", txRow.OrderID, txRow.BookingID, reason)
+	_ = s.payments.AddRefundedAmount(ctx, s.db, txRow.ID, txRow.GrossAmount)
 	_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refunded", nil)
 }
 

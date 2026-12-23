@@ -105,6 +105,7 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	mux.Handle("DELETE /api/v1/admin/sailings/{id}", authMW(adminOnly(http.HandlerFunc(tripHandler.AdminDeleteSailing))))
 	// Antrian refund gagal (refund_required) — admin proses manual.
 	mux.Handle("GET /api/v1/admin/payments/refund-queue", authMW(adminOnly(http.HandlerFunc(paymentHandler.AdminRefundQueue))))
+	mux.Handle("POST /api/v1/admin/payments/{orderID}/retry-refund", authMW(adminOnly(http.HandlerFunc(paymentHandler.AdminRetryRefund))))
 
 	// Check-in tiket di pelabuhan — khusus akun admin/petugas.
 	mux.Handle("POST /api/v1/checkin/scan", authMW(adminOnly(http.HandlerFunc(checkinHandler.Scan))))
