@@ -214,6 +214,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     padding: 20,
+    paddingTop: 60,
   },
   card: {
     backgroundColor: Colors.surfaceWhite,

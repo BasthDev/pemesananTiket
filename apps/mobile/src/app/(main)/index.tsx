@@ -366,7 +366,13 @@ export default function HomeScreen() {
         </FadeSlideIn>
 
         <FadeSlideIn beginY={12} active={isFocused} delay={80}>
-          <View style={styles.quickGrid}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.quickScroll}
+            snapToInterval={160}
+            decelerationRate="fast"
+          >
             {quickActions.map((action) => (
               <Pressable
                 key={action.label}
@@ -387,7 +393,7 @@ export default function HomeScreen() {
                 </Text>
               </Pressable>
             ))}
-          </View>
+          </ScrollView>
         </FadeSlideIn>
 
         {popularRoutes.length > 0 ? (
@@ -499,7 +505,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   scroll: {
-    paddingTop: 20,
+    paddingTop: 60,
     paddingBottom: 120,
     gap: 20,
   },
@@ -579,15 +585,12 @@ const styles = StyleSheet.create({
     color: Colors.primary,
     fontWeight: FontWeight.medium,
   },
-  quickGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  quickScroll: {
     paddingHorizontal: Spacing.xl,
     gap: 12,
   },
   quickItem: {
-    flexGrow: 1,
-    flexBasis: '28%',
+    width: 148,
     alignItems: 'flex-start',
     backgroundColor: Colors.surfaceWhite,
     borderRadius: Radius.lg,

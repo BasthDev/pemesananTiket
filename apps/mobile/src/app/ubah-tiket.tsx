@@ -712,7 +712,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.backgroundLight,
   },
   notFound: { fontSize: FontSize.xl, color: Colors.textSecondary },
-  scroll: { padding: 20, paddingTop: 24, paddingBottom: 48, gap: 12 },
+  scroll: { padding: 20, paddingTop: 64, paddingBottom: 48, gap: 12 },
   card: {
     backgroundColor: Colors.surfaceWhite,
     borderRadius: Radius.xl,

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -24,6 +24,12 @@ const paperTheme = {
 };
 
 export default function RootLayout() {
+  // Tinggi header diukur via onLayout — dipakai untuk overlap card konten
+  // (marginTop negatif) HANYA saat header benar-benar dirender. Layar tanpa
+  // header (mis. auth) tidak boleh ketarik ke atas.
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const overlap = headerHeight > 0 ? -40 : 0;
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <PaperProvider theme={paperTheme}>
@@ -31,8 +37,15 @@ export default function RootLayout() {
           <HeaderProvider>
             <StatusBar style="dark" />
             <View style={styles.root}>
-              <PersistentHeader />
-              <View style={styles.stackWrap}>
+              {/* zIndex tinggi: stackWrap overlap ke atas via marginTop
+                  negatif — header harus tetap render di atasnya. */}
+              <View
+                style={styles.headerWrap}
+                onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}
+              >
+                <PersistentHeader />
+              </View>
+              <View style={[styles.stackWrap, { marginTop: overlap }]}>
                 <Stack
                   screenOptions={{
                     headerShown: false,
@@ -69,9 +82,17 @@ const styles = StyleSheet.create({
     // Background di balik sudut rounded GradientHeader — harus mendekati
     // awal bgGradient layar (#FFFFFF → #F5F6FC) supaya lekukan header
     // menyatu, bukan tampil sebagai card putih terpisah.
-    backgroundColor: 'transparent',
+    backgroundColor: Colors.onDarkBorder,
+  },
+  headerWrap: {
+    zIndex: 100,
+    elevation: 100,
   },
   stackWrap: {
     flex: 1,
+    // backgroundColor: Colors.backgroundLight,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    overflow: 'hidden',
   },
 });

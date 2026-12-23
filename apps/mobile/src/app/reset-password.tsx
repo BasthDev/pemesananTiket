@@ -195,6 +195,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 24,
     paddingVertical: 32,
+    paddingTop: 72,
   },
   iconCircle: {
     width: 56,

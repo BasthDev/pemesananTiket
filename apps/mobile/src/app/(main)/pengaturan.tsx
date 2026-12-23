@@ -232,7 +232,7 @@ const styles = StyleSheet.create({
   },
   scroll: {
     padding: 20,
-    paddingTop: 24,
+    paddingTop: 64,
     paddingBottom: 120,
     gap: 20,
   },

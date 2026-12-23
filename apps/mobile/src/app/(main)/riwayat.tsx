@@ -148,7 +148,7 @@ const styles = StyleSheet.create({
   scroll: {
     flexGrow: 1,
     padding: 20,
-    paddingTop: 24,
+    paddingTop: 64,
     paddingBottom: 120,
     gap: 12,
   },
