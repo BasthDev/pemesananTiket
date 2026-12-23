@@ -296,7 +296,7 @@ export default function AuthScreen() {
                   contentContainerStyle={[
                     styles.pageScroll,
                     styles.pageScrollCenter,
-                    { paddingTop: heroHeight },
+                    { paddingTop: Math.round(heroHeight * 0.6) },
                   ]}
                   keyboardShouldPersistTaps="handled"
                   showsVerticalScrollIndicator={false}
