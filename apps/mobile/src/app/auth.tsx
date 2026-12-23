@@ -66,7 +66,7 @@ function AuthInput({
 
 export default function AuthScreen() {
   const { ready, session } = useAuth();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [page, setPage] = useState<0 | 1>(0);
   const [btnStates, setBtnStates] = useState<
     Record<'login' | 'register', MorphButtonState>
@@ -118,8 +118,6 @@ export default function AuthScreen() {
 
   const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  // Reset button state when leaving the screen (e.g. back from verify-otp)
-  // so a stale morph doesn't greet the user on return.
   useFocusEffect(
     useCallback(
       () => () => {
@@ -150,7 +148,6 @@ export default function AuthScreen() {
         await AuthService.signIn(trimmedEmail, password);
         if (!isMountedRef.current) return;
         setBtn(mode, 'success');
-        // Wait for morph expand (300ms) + text reveal so "Sedang masuk" is clearly visible
         await waitMs(950);
         if (!isMountedRef.current) return;
         showPopup({ type: 'success', title: 'Berhasil masuk', message: 'Selamat datang kembali di NYX' });
@@ -220,7 +217,6 @@ export default function AuthScreen() {
 
       if (!isMountedRef.current) return;
       setBtn(mode, 'success');
-      // Wait for morph expand (300ms) + text reveal before navigating
       await waitMs(950);
       if (!isMountedRef.current) return;
 
@@ -244,19 +240,38 @@ export default function AuthScreen() {
     }
   };
 
+  // Tinggi hero banner dibuat 45% tinggi layar agar lebih lega untuk transisi fade bertingkat
+  const heroHeight = Math.round(windowHeight * 0.45);
+  const baseBgColor = Array.isArray(Colors.bgGradient)
+    ? Colors.bgGradient[0]
+    : Colors.surfaceWhite;
+
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.screen}>
-      <Image
-        source={require('../../assets/hero.jpg')}
-        style={styles.bgImage}
-        resizeMode="cover"
-      />
-      <LinearGradient
-        colors={Colors.bgImageFade}
-        locations={[0.1, 0.38, 0.62]}
-        style={styles.bgFade}
-        pointerEvents="none"
-      />
+      {/* Gambar Hero Full Width tanpa opacity atas */}
+      <View style={[styles.heroContainer, { width: windowWidth, height: heroHeight }]}>
+        <Image
+          source={require('../../assets/hero2.jpg')}
+          style={styles.bgImage}
+          resizeMode="cover"
+        />
+        {/* Multi-stop smooth fade ke warna latar belakang —
+            gambar tetap jelas di ~55% atas, fade halus di sisanya */}
+        <LinearGradient
+          colors={[
+            'rgba(255, 255, 255, 0)',
+            'rgba(255, 255, 255, 0)',
+            'rgba(255, 255, 255, 0.12)',
+            'rgba(255, 255, 255, 0.38)',
+            'rgba(255, 255, 255, 0.72)',
+            baseBgColor,
+          ]}
+          locations={[0, 0.5, 0.68, 0.84, 0.95, 1]}
+          style={styles.bgFade}
+          pointerEvents="none"
+        />
+      </View>
+
       <SafeAreaView style={styles.flex} edges={['top', 'bottom']}>
         <KeyboardAvoidingView
           style={styles.flex}
@@ -291,31 +306,31 @@ export default function AuthScreen() {
                   </View>
 
                   <View style={styles.form}>
-                      <AuthInput
-                        label="Email"
-                        icon="email-outline"
-                        value={email}
-                        onChangeText={setEmail}
-                        autoCapitalize="none"
-                        keyboardType="email-address"
-                      />
+                    <AuthInput
+                      label="Email"
+                      icon="email-outline"
+                      value={email}
+                      onChangeText={setEmail}
+                      autoCapitalize="none"
+                      keyboardType="email-address"
+                    />
 
-                      <AuthInput
-                        label="Password"
-                        icon="lock-outline"
-                        value={password}
-                        onChangeText={setPassword}
-                        secureTextEntry
-                      />
+                    <AuthInput
+                      label="Password"
+                      icon="lock-outline"
+                      value={password}
+                      onChangeText={setPassword}
+                      secureTextEntry
+                    />
 
-                      <MorphingLoadingButton
-                        state={btnStates.login}
-                        idleText="Masuk"
-                        successText="Sedang masuk"
-                        onPress={handleSubmit}
-                        style={{ marginTop: 8 }}
-                      />
-                    </View>
+                    <MorphingLoadingButton
+                      state={btnStates.login}
+                      idleText="Masuk"
+                      successText="Sedang masuk"
+                      onPress={handleSubmit}
+                      style={{ marginTop: 8 }}
+                    />
+                  </View>
 
                   <Pressable
                     onPress={() => goToPage(1)}
@@ -346,58 +361,58 @@ export default function AuthScreen() {
                   </View>
 
                   <View style={styles.form}>
-                      <AuthInput
-                        label="Nama Lengkap"
-                        icon="account-outline"
-                        value={fullName}
-                        onChangeText={setFullName}
-                        autoCapitalize="words"
-                      />
-                      <AuthInput
-                        label="Username"
-                        icon="at"
-                        value={username}
-                        onChangeText={setUsername}
-                        autoCapitalize="none"
-                      />
+                    <AuthInput
+                      label="Nama Lengkap"
+                      icon="account-outline"
+                      value={fullName}
+                      onChangeText={setFullName}
+                      autoCapitalize="words"
+                    />
+                    <AuthInput
+                      label="Username"
+                      icon="at"
+                      value={username}
+                      onChangeText={setUsername}
+                      autoCapitalize="none"
+                    />
 
-                      <AuthInput
-                        label="Email"
-                        icon="email-outline"
-                        value={email}
-                        onChangeText={setEmail}
-                        autoCapitalize="none"
-                        keyboardType="email-address"
-                      />
+                    <AuthInput
+                      label="Email"
+                      icon="email-outline"
+                      value={email}
+                      onChangeText={setEmail}
+                      autoCapitalize="none"
+                      keyboardType="email-address"
+                    />
 
-                      <AuthInput
-                        label="Password"
-                        icon="lock-outline"
-                        value={password}
-                        onChangeText={setPassword}
-                        secureTextEntry
-                      />
+                    <AuthInput
+                      label="Password"
+                      icon="lock-outline"
+                      value={password}
+                      onChangeText={setPassword}
+                      secureTextEntry
+                    />
 
-                      <AuthInput
-                        label="Konfirmasi Password"
-                        icon="lock-check-outline"
-                        value={confirmPass}
-                        onChangeText={setConfirmPass}
-                        secureTextEntry
-                      />
+                    <AuthInput
+                      label="Konfirmasi Password"
+                      icon="lock-check-outline"
+                      value={confirmPass}
+                      onChangeText={setConfirmPass}
+                      secureTextEntry
+                    />
 
-                      <CustomDatePicker value={dob} onChange={setDob} />
+                    <CustomDatePicker value={dob} onChange={setDob} />
 
-                      <GenderDropdown value={gender} onChange={setGender} />
+                    <GenderDropdown value={gender} onChange={setGender} />
 
-                      <MorphingLoadingButton
-                        state={btnStates.register}
-                        idleText="Daftar & Kirim OTP"
-                        successText="OTP Terkirim"
-                        onPress={handleSubmit}
-                        style={{ marginTop: 8 }}
-                      />
-                    </View>
+                    <MorphingLoadingButton
+                      state={btnStates.register}
+                      idleText="Daftar & Kirim OTP"
+                      successText="OTP Terkirim"
+                      onPress={handleSubmit}
+                      style={{ marginTop: 8 }}
+                    />
+                  </View>
 
                   <Pressable
                     onPress={() => goToPage(0)}
@@ -437,13 +452,15 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.surfaceWhite,
   },
-  bgImage: {
+  heroContainer: {
     position: 'absolute',
     top: 0,
     left: 0,
-    right: 0,
-    height: 340,
-    opacity: 0.2,
+    overflow: 'hidden',
+  },
+  bgImage: {
+    width: '100%',
+    height: '100%',
   },
   bgFade: {
     position: 'absolute',
