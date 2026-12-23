@@ -171,7 +171,7 @@ export default function BookingDetailScreen() {
               {route ? `${route.from} → ${route.to}` : booking.route_id}
             </Text>
             <Text style={styles.routeSub}>
-              {formatDate(booking.departure_date)}
+              Pergi • {formatDate(booking.departure_date)}
               {sailing ? ` • ${sailing.depart} – ${sailing.arrive}` : ''}
             </Text>
             {sailing ? (
@@ -180,10 +180,17 @@ export default function BookingDetailScreen() {
               </Text>
             ) : null}
             {booking.return_departure_date ? (
-              <Text style={styles.routeSub}>
-                Pulang • {formatDate(booking.return_departure_date)}
-                {retSailing ? ` • ${retSailing.depart} – ${retSailing.arrive}` : ''}
-              </Text>
+              <>
+                <Text style={styles.routeSub}>
+                  Pulang • {formatDate(booking.return_departure_date)}
+                  {retSailing ? ` • ${retSailing.depart} – ${retSailing.arrive}` : ''}
+                </Text>
+                {retSailing ? (
+                  <Text style={styles.routeSub}>
+                    {retSailing.carrier} • {retSailing.duration}
+                  </Text>
+                ) : null}
+              </>
             ) : null}
           </View>
         </FadeSlideIn>
