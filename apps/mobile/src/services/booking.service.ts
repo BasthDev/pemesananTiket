@@ -120,7 +120,8 @@ export type AdjustmentStatus =
   | 'processing'
   | 'completed'
   | 'failed'
-  | 'refund_required';
+  | 'refund_required'
+  | 'cancelled';
 
 export interface BookingAdjustment {
   id: string;
@@ -199,6 +200,11 @@ export const AdjustmentService = {
     apiRequest<AdjustmentResult>(`/adjustments/${adjustmentId}/pay`, {
       method: 'POST',
       body: JSON.stringify(returnUrl ? { return_url: returnUrl } : {}),
+    }),
+
+  cancel: (adjustmentId: string) =>
+    apiRequest<{ adjustment: BookingAdjustment }>(`/adjustments/${adjustmentId}/cancel`, {
+      method: 'POST',
     }),
 };
 

@@ -129,7 +129,7 @@ func (r *AdjustmentRepository) SetStatus(ctx context.Context, q DBTX, id string,
 		UPDATE public.booking_adjustments
 		SET status = $2,
 		    note = COALESCE($3, note),
-		    completed_at = CASE WHEN $2 IN ('completed','failed','refund_required') THEN NOW() ELSE completed_at END
+		    completed_at = CASE WHEN $2 IN ('completed','failed','refund_required','cancelled') THEN NOW() ELSE completed_at END
 		WHERE id = $1
 	`, id, string(status), note)
 	return err

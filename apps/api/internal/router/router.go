@@ -146,6 +146,7 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	mux.Handle("POST /api/v1/bookings/{id}/quote", authMW(http.HandlerFunc(adjustmentHandler.Quote)))
 	mux.Handle("GET /api/v1/bookings/{id}/adjustments", authMW(http.HandlerFunc(adjustmentHandler.ListAdjustments)))
 	mux.Handle("POST /api/v1/adjustments/{aid}/pay", authMW(http.HandlerFunc(adjustmentHandler.Pay)))
+	mux.Handle("POST /api/v1/adjustments/{aid}/cancel", authMW(http.HandlerFunc(adjustmentHandler.Cancel)))
 
 	// Registrasi device token untuk push notification.
 	mux.Handle("POST /api/v1/notifications/devices", authMW(http.HandlerFunc(notifHandler.RegisterDevice)))

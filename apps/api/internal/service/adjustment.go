@@ -1111,6 +1111,42 @@ func (s *AdjustmentService) FailCharge(ctx context.Context, adjustmentID string)
 	}
 }
 
+// CancelAdjustment membatalkan adjustment yang masih awaiting_payment:
+// charge pending di-expire agar tidak bisa dibayar, status → cancelled,
+// dan booking bebas untuk pengajuan perubahan baru. Bila user ternyata
+// sudah membayar tepat sebelum cancel, settle tetap jalan dan dana
+// di-auto-refund oleh SettleAdjustmentCharge.
+func (s *AdjustmentService) CancelAdjustment(ctx context.Context, userID, adjustmentID string) (*domain.BookingAdjustment, error) {
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	adj, err := s.adjustments.GetForUpdate(ctx, tx, adjustmentID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if adj == nil {
+		return nil, ErrNotFound
+	}
+	if adj.Status != domain.AdjAwaitingPayment {
+		return nil, ErrInvalidState
+	}
+	if err := s.payments.ExpirePendingByAdjustment(ctx, tx, adj.ID); err != nil {
+		return nil, err
+	}
+	note := "dibatalkan oleh pengguna"
+	if err := s.adjustments.SetStatus(ctx, tx, adj.ID, domain.AdjCancelled, &note); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	adj.Status = domain.AdjCancelled
+	return adj, nil
+}
+
 // PayAdjustment melanjutkan pembayaran selisih untuk adjustment yang
 // awaiting_payment (resume charge pending atau buat baru).
 func (s *AdjustmentService) PayAdjustment(ctx context.Context, userID, adjustmentID, returnURL string) (*AdjustmentResult, error) {

@@ -21,6 +21,7 @@ const (
 	AdjCompleted       AdjustmentStatus = "completed"
 	AdjFailed          AdjustmentStatus = "failed"
 	AdjRefundRequired  AdjustmentStatus = "refund_required"
+	AdjCancelled       AdjustmentStatus = "cancelled" // user batal sebelum bayar selisih
 )
 
 // BookingAdjustment mencatat satu permintaan refund/reschedule/upgrade.

@@ -19,6 +19,7 @@ import { Colors, FontSize, FontWeight, Radius, Spacing } from '../lib/theme';
 import { formatIDR } from '../lib/trips';
 import { delay } from '../lib/utils';
 import {
+  ConfirmDialog,
   CustomDatePicker,
   FadeSlideIn,
   HeaderBackButton,
@@ -73,6 +74,7 @@ export default function UbahTiketScreen() {
 
   // Adjustment yang masih menunggu pembayaran selisih.
   const [pendingAdj, setPendingAdj] = useState<BookingAdjustment | null>(null);
+  const [showCancelAdj, setShowCancelAdj] = useState(false);
 
   // Snap dibuka di WebView in-app (sama seperti halaman pembayaran utama).
   const [snapUrl, setSnapUrl] = useState<string | null>(null);
@@ -259,6 +261,30 @@ export default function UbahTiketScreen() {
     router.back();
   };
 
+  const doCancelAdj = async () => {
+    if (!pendingAdj || acting) return;
+    setShowCancelAdj(false);
+    setActing(true);
+    try {
+      await AdjustmentService.cancel(pendingAdj.id);
+      setPendingAdj(null);
+      showPopup({
+        type: 'success',
+        title: 'Perubahan dibatalkan',
+        message: 'Pengajuan perubahan tiket telah dibatalkan.',
+      });
+      void load();
+    } catch (e) {
+      showPopup({
+        type: 'error',
+        title: 'Gagal membatalkan',
+        message: e instanceof Error ? e.message : 'Coba beberapa saat lagi.',
+      });
+    } finally {
+      setActing(false);
+    }
+  };
+
   const resumePayment = async () => {
     if (!pendingAdj || acting) return;
     setActing(true);
@@ -430,19 +456,29 @@ export default function UbahTiketScreen() {
                     : `Bayar ${formatIDR(Math.max(pendingAdj.difference, 0))} untuk menyelesaikan perubahan.`}
                 </Text>
               </View>
-              {pendingAdj.difference > 0 ? (
+              <View style={styles.pendingActions}>
+                {pendingAdj.difference > 0 ? (
+                  <Pressable
+                    onPress={resumePayment}
+                    style={[styles.pendingBtn, acting && styles.ctaDisabled]}
+                    disabled={acting}
+                  >
+                    {acting ? (
+                      <ActivityIndicator size="small" color={Colors.surfaceWhite} />
+                    ) : (
+                      <Text style={styles.pendingBtnText}>Bayar</Text>
+                    )}
+                  </Pressable>
+                ) : null}
                 <Pressable
-                  onPress={resumePayment}
-                  style={[styles.pendingBtn, acting && styles.ctaDisabled]}
+                  onPress={() => setShowCancelAdj(true)}
+                  style={styles.pendingCancelBtn}
                   disabled={acting}
+                  hitSlop={6}
                 >
-                  {acting ? (
-                    <ActivityIndicator size="small" color={Colors.surfaceWhite} />
-                  ) : (
-                    <Text style={styles.pendingBtnText}>Bayar</Text>
-                  )}
+                  <Text style={styles.pendingCancelText}>Batalkan</Text>
                 </Pressable>
-              ) : null}
+              </View>
             </View>
           </FadeSlideIn>
         ) : null}
@@ -713,6 +749,17 @@ export default function UbahTiketScreen() {
           ) : null}
         </View>
       </Modal>
+
+      <ConfirmDialog
+        visible={showCancelAdj}
+        title="Batalkan Perubahan?"
+        message="Pengajuan perubahan tiket akan dibatalkan dan kamu bisa mengajukan perubahan baru."
+        confirmText="Ya, Batalkan"
+        cancelText="Kembali"
+        destructive
+        onConfirm={doCancelAdj}
+        onCancel={() => setShowCancelAdj(false)}
+      />
     </LinearGradient>
   );
 }
@@ -865,6 +912,19 @@ const styles = StyleSheet.create({
   pendingBtnText: {
     color: Colors.surfaceWhite,
     fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+  },
+  pendingActions: {
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  pendingCancelBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  pendingCancelText: {
+    color: Colors.error,
+    fontSize: FontSize.sm,
     fontWeight: FontWeight.semibold,
   },
   webviewWrap: {

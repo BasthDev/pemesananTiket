@@ -122,6 +122,21 @@ func (h *AdjustmentHandler) ListAdjustments(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]any{"adjustments": adjs})
 }
 
+// Cancel membatalkan adjustment awaiting_payment — charge pending
+// di-expire dan booking dibebaskan untuk perubahan baru.
+func (h *AdjustmentHandler) Cancel(w http.ResponseWriter, r *http.Request) {
+	u, ok := currentUser(w, r)
+	if !ok {
+		return
+	}
+	adj, err := h.svc.CancelAdjustment(r.Context(), u.ID, r.PathValue("aid"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"adjustment": adj})
+}
+
 // Pay melanjutkan pembayaran selisih untuk adjustment awaiting_payment.
 func (h *AdjustmentHandler) Pay(w http.ResponseWriter, r *http.Request) {
 	u, ok := currentUser(w, r)

@@ -27,7 +27,13 @@ import {
   showPopup,
   LoadingView,
 } from '../../components/app-ui';
-import { BookingService, prewarmPayment, type Booking } from '../../services/booking.service';
+import {
+  AdjustmentService,
+  BookingService,
+  prewarmPayment,
+  type Booking,
+  type BookingAdjustment,
+} from '../../services/booking.service';
 import { TripService, type FerryRoute } from '../../services/trip.service';
 
 function formatDate(iso: string): string {
@@ -123,6 +129,7 @@ export default function BookingDetailScreen() {
   const [acting, setActing] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [showETicket, setShowETicket] = useState(false);
+  const [openAdj, setOpenAdj] = useState<BookingAdjustment | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   useHeader({
@@ -138,12 +145,16 @@ export default function BookingDetailScreen() {
   const load = useCallback(async () => {
     if (!id) return;
     try {
-      const [b, routeList] = await Promise.all([
+      const [b, routeList, adjRes] = await Promise.all([
         BookingService.get(id),
         TripService.getRoutes().catch(() => [] as FerryRoute[]),
+        AdjustmentService.listByBooking(id).catch(() => null),
       ]);
       setBooking(b);
       setRoutes(routeList);
+      setOpenAdj(
+        adjRes?.adjustments.find((a) => a.status === 'awaiting_payment') ?? null,
+      );
     } catch {
       setBooking(null);
     } finally {
@@ -276,6 +287,39 @@ export default function BookingDetailScreen() {
             </View>
           </View>
         </FadeSlideIn>
+
+        {openAdj ? (
+          <FadeSlideIn beginY={14} delay={30}>
+            <Pressable
+              style={styles.adjCard}
+              onPress={() =>
+                router.push({
+                  pathname: '/ubah-tiket',
+                  params: {
+                    id: booking.id,
+                    mode: openAdj.type === 'upgrade' ? 'kelas' : 'jadwal',
+                  },
+                })
+              }
+            >
+              <View style={styles.adjIcon}>
+                <Ionicons name="time-outline" size={20} color={Colors.warning} />
+              </View>
+              <View style={styles.adjInfo}>
+                <Text style={styles.adjTitle}>
+                  {openAdj.type === 'upgrade'
+                    ? 'Perubahan kelas menunggu pembayaran'
+                    : 'Perubahan jadwal menunggu pembayaran'}
+                </Text>
+                <Text style={styles.adjSub}>
+                  Bayar {formatIDR(Math.max(openAdj.difference, 0))} untuk
+                  menyelesaikan perubahan
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
+            </Pressable>
+          </FadeSlideIn>
+        ) : null}
 
         <FadeSlideIn beginY={14} delay={60}>
           <SectionTitle>{`Penumpang (${booking.qty})`}</SectionTitle>
@@ -534,6 +578,39 @@ const styles = StyleSheet.create({
     paddingTop: 64,
     paddingBottom: 40,
     gap: 12,
+  },
+  adjCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: Colors.surfaceWhite,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Colors.warning,
+    borderLeftWidth: 4,
+    borderLeftColor: Colors.warning,
+    padding: Spacing.lg,
+  },
+  adjIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(217, 119, 6, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  adjInfo: {
+    flex: 1,
+  },
+  adjTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  adjSub: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    marginTop: 2,
   },
   statusCard: {
     backgroundColor: Colors.surfaceWhite,
