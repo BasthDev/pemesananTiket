@@ -30,6 +30,7 @@ import {
   type SailingSlot,
 } from '../../services/trip.service';
 import { BookingService, prewarmPayment } from '../../services/booking.service';
+import { UserService } from '../../services/user.service';
 import { consumeBookingFormReset } from '../../lib/bookingFormReset';
 import { consumePendingRedemption } from '../../lib/pendingRedemption';
 import Animated, { useAnimatedScrollHandler } from 'react-native-reanimated';
@@ -137,10 +138,12 @@ function PassengerForm({
   label,
   value,
   onChange,
+  lockedName,
 }: {
   label: string;
   value: Passenger;
   onChange: (patch: Partial<Passenger>) => void;
+  lockedName?: string;
 }) {
   const [picker, setPicker] = useState<'title' | 'nationality' | null>(null);
   const showPassport = value.nationality !== 'Indonesia';
@@ -188,11 +191,17 @@ function PassengerForm({
       <Text style={styles.fieldLabel}>Nama Lengkap</Text>
       <TextInput
         style={styles.input}
-        value={value.name}
+        value={lockedName || value.name}
         onChangeText={(name) => onChange({ name })}
         placeholder="Nama sesuai identitas"
         placeholderTextColor={Colors.textSecondary}
+        editable={!lockedName}
       />
+      {lockedName ? (
+        <Text style={styles.lockedNameHint}>
+          Nama diambil dari profil akun
+        </Text>
+      ) : null}
 
       {showPassport ? (
         <>
@@ -260,6 +269,7 @@ export default function PesanScreen() {
   const [redemptionId, setRedemptionId] = useState<string | null>(null);
   const [couponPicker, setCouponPicker] = useState(false);
   const [booking, setBooking] = useState(false);
+  const [profileName, setProfileName] = useState('');
   const isFocused = useIsFocused();
 
   const refreshRedemptions = useCallback(async () => {
@@ -456,6 +466,9 @@ export default function PesanScreen() {
   useFocusEffect(
     useCallback(() => {
       void refreshRedemptions();
+      void UserService.getProfile()
+        .then((res) => setProfileName(res.profile.full_name?.trim() ?? ''))
+        .catch(() => {});
       if (consumeBookingFormReset()) {
         resetBooking({ silent: true });
       }
@@ -465,7 +478,7 @@ export default function PesanScreen() {
   );
 
   const isPassengerComplete = (p: Passenger) =>
-    p.name.trim().length > 0 &&
+    (profileName.length > 0 || p.name.trim().length > 0) &&
     (p.nationality === 'Indonesia' || p.passport.trim().length > 0);
 
   const toISODate = (d: Date) =>
@@ -505,7 +518,7 @@ export default function PesanScreen() {
 
     const passengers = [...adults, ...kids].map((p) => ({
       title: p.title,
-      name: p.name.trim(),
+      name: profileName || p.name.trim(),
       nationality: p.nationality,
       passport:
         p.nationality === 'Indonesia' ? '' : p.passport.trim(),
@@ -763,6 +776,7 @@ export default function PesanScreen() {
                 key={`adult-${i}`}
                 label={`Dewasa ${i + 1}`}
                 value={p}
+                lockedName={profileName || undefined}
                 onChange={(patch) => patchPassenger('adult', i, patch)}
               />
             ))}
@@ -793,6 +807,7 @@ export default function PesanScreen() {
                 key={`kid-${i}`}
                 label={`Anak ${i + 1}`}
                 value={p}
+                lockedName={profileName || undefined}
                 onChange={(patch) => patchPassenger('kid', i, patch)}
               />
             ))}
@@ -1236,6 +1251,11 @@ const styles = StyleSheet.create({
     color: Colors.textMuted,
     marginBottom: 6,
     marginTop: 12,
+  },
+  lockedNameHint: {
+    fontSize: FontSize.xs,
+    color: Colors.textSecondary,
+    marginTop: 4,
   },
   dropdown: {
     height: 48,

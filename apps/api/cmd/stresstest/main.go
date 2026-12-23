@@ -183,7 +183,8 @@ func main() {
 	promoRepo := repository.NewPromotionRepository(db)
 	pointsRepo := repository.NewPointsRepository(db)
 	adjustmentRepo := repository.NewAdjustmentRepository(db)
-	bookingSvc := service.NewBookingService(db, bookingRepo, tripRepo, promoRepo, pointsRepo, adjustmentRepo)
+	profileRepo := repository.NewProfileRepository(db)
+	bookingSvc := service.NewBookingService(db, bookingRepo, tripRepo, promoRepo, pointsRepo, adjustmentRepo, profileRepo)
 
 	futureDate := time.Now().AddDate(0, 0, 7).Format("2006-01-02")
 	retDate := time.Now().AddDate(0, 0, 9).Format("2006-01-02")

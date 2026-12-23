@@ -27,6 +27,7 @@ type BookingService struct {
 	promos      *repository.PromotionRepository
 	points      *repository.PointsRepository
 	adjustments *repository.AdjustmentRepository
+	profiles    *repository.ProfileRepository
 }
 
 func NewBookingService(
@@ -36,8 +37,9 @@ func NewBookingService(
 	promos *repository.PromotionRepository,
 	points *repository.PointsRepository,
 	adjustments *repository.AdjustmentRepository,
+	profiles *repository.ProfileRepository,
 ) *BookingService {
-	return &BookingService{db: db, bookings: bookings, trips: trips, promos: promos, points: points, adjustments: adjustments}
+	return &BookingService{db: db, bookings: bookings, trips: trips, promos: promos, points: points, adjustments: adjustments, profiles: profiles}
 }
 
 func uniqueSortedIDs(ids ...string) []string {
@@ -162,6 +164,16 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 	}
 	if len(in.Passengers) == 0 {
 		return nil, ErrInvalidInput
+	}
+	// Nama penumpang selalu diambil dari profil user yang login — nama yang
+	// dikirim client tidak dipercaya (mencegah penumpang fiktif & menyamakan
+	// nama di e-ticket dengan nama di gateway pembayaran).
+	if prof, err := s.profiles.GetByUserID(ctx, userID); err != nil {
+		return nil, err
+	} else if prof != nil && prof.FullName != "" {
+		for i := range in.Passengers {
+			in.Passengers[i].Name = prof.FullName
+		}
 	}
 	for _, p := range in.Passengers {
 		if p.Name == "" || p.Nationality == "" {
