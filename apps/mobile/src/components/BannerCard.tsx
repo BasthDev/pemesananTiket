@@ -70,9 +70,11 @@ export default function BannerCard({
         style={styles.overlay}
       />
       <View style={styles.content}>
-        <View style={styles.tag}>
-          <Text style={styles.tagText}>{tag}</Text>
-        </View>
+        {tag ? (
+          <View style={styles.tag}>
+            <Text style={styles.tagText}>{tag}</Text>
+          </View>
+        ) : null}
         <Text style={styles.title} numberOfLines={2}>
           {title}
         </Text>

@@ -297,7 +297,7 @@ export default function HomeScreen() {
               keyExtractor={(b) => b.id}
               renderItem={(b) => (
                 <BannerCard
-                  tag="Promo"
+                  tag=""
                   title={b.title}
                   sub={b.subtitle}
                   image={b.image_url ?? undefined}
@@ -309,23 +309,31 @@ export default function HomeScreen() {
         ) : null}
 
         {promos.length > 0 ? (
-          <View style={styles.sliderWrap}>
-            <SnapCardSlider
-              active={isFocused}
-              data={promos}
-              keyExtractor={(promo) => promo.id}
-              renderItem={(promo) => (
-                <BannerCard
-                  tag={promo.tag}
-                  title={promo.title}
-                  sub={promo.sub}
-                  image={promo.image}
-                  onPress={() =>
-                    router.push({ pathname: '/promo/[id]', params: { id: promo.id } })
-                  }
-                />
-              )}
-            />
+          <View>
+            <View style={styles.sectionHeader}>
+              <SectionTitle>Promo</SectionTitle>
+              <Pressable onPress={() => router.push('/promo' as Href)} hitSlop={8}>
+                <Text style={styles.seeAll}>Lihat semua</Text>
+              </Pressable>
+            </View>
+            <View style={styles.sliderWrap}>
+              <SnapCardSlider
+                active={isFocused}
+                data={promos}
+                keyExtractor={(promo) => promo.id}
+                renderItem={(promo) => (
+                  <BannerCard
+                    tag={promo.tag}
+                    title={promo.title}
+                    sub={promo.sub}
+                    image={promo.image}
+                    onPress={() =>
+                      router.push({ pathname: '/promo/[id]', params: { id: promo.id } })
+                    }
+                  />
+                )}
+              />
+            </View>
           </View>
         ) : null}
 

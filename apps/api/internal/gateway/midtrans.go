@@ -267,6 +267,15 @@ func (m *Midtrans) GetSnapStatus(ctx context.Context, paymentURL string) (*Notif
 		return nil, fmt.Errorf("midtrans snap status: %w", err)
 	}
 	defer resp.Body.Close()
+	// Snap Status API mengembalikan status non-200 untuk kondisi legit:
+	//   201 = "Payment has not been made" (transaksi masih pending)
+	//   407 = token Snap kedaluwarsa (user tidak jadi bayar)
+	// Keduanya artinya "belum dibayar" — laporkan sebagai pending, bukan
+	// error, supaya caller tidak men-spam log dan memperlakukan sebagai
+	// kondisi normal.
+	if resp.StatusCode == http.StatusCreated || resp.StatusCode == 407 {
+		return &Notification{TransactionStatus: "pending"}, nil
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("midtrans snap status %d", resp.StatusCode)
 	}
