@@ -1,8 +1,9 @@
 // tmpdb — runner SQL sekali pakai untuk stress test / debugging.
 // Pemakaian:
-//   go run ./cmd/tmpdb "SELECT ..."          → output JSON array
-//   echo "UPDATE ..." | go run ./cmd/tmpdb - → tanpa output baris
-//   go run ./cmd/tmpdb @file.sql             → baca dari file
+//
+//	go run ./cmd/tmpdb "SELECT ..."          → output JSON array
+//	echo "UPDATE ..." | go run ./cmd/tmpdb - → tanpa output baris
+//	go run ./cmd/tmpdb @file.sql             → baca dari file
 package main
 
 import (
