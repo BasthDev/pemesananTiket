@@ -13,6 +13,7 @@ Selamat datang di dokumentasi teknis **NYX Project** (`d:\nyx-project`). Dokumen
 | :--- | :--- |
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | Diagram alur sistem, struktur folder monorepo, dan pembagian tanggung jawab layer. |
 | [API.md](./API.md) | Spesifikasi lengkap endpoint Golang API, autentikasi Bearer JWT, request/response, dan kode error. |
+| [ADMIN_GUIDE.md](./ADMIN_GUIDE.md) | Panduan lengkap Admin API untuk web admin: auth, semua modul CRUD, workflow, error handling, dan checklist go-live. |
 | [AUTH_AND_OTP.md](./AUTH_AND_OTP.md) | Alur login, registrasi, OTP 6 digit Supabase, cooldown resend, sinkronisasi draft profil, dan ganti password. |
 | [DATABASE_AND_STORAGE.md](./DATABASE_AND_STORAGE.md) | Skema PostgreSQL (`public.profiles`), migrasi SQL, dan konfigurasi bucket Supabase Storage (`avatars`). |
 | [PAYMENT.md](./PAYMENT.md) | Payment gateway Midtrans Snap: webhook, late-payment settle, anti double-pay, auto-refund, test mode, dan deploy. |
