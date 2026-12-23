@@ -22,6 +22,7 @@ import {
   FadeSlideIn,
   HeaderBackButton,
   LoadingView,
+  MorphingLoadingButton,
   SectionTitle,
   showPopup,
 } from '../components/app-ui';
@@ -601,27 +602,22 @@ export default function UbahTiketScreen() {
                 <Text style={styles.secondaryBtnText}>Ubah Pilihan</Text>
               </Pressable>
             ) : null}
-            <Pressable
+            <MorphingLoadingButton
+              state={acting || quoting ? 'loading' : 'idle'}
+              idleText={
+                !quote
+                  ? 'Cek Biaya'
+                  : changeMode === 'refund'
+                    ? 'Ya, Refund Tiket'
+                    : quote.difference > 0
+                      ? `Lanjut Bayar ${formatIDR(quote.difference)}`
+                      : 'Konfirmasi Perubahan'
+              }
+              successText="Berhasil"
               onPress={quote ? doSubmit : doQuote}
-              style={[styles.cta, acting && styles.ctaDisabled]}
               disabled={acting}
-            >
-              {acting ? (
-                <ActivityIndicator size="small" color={Colors.surfaceWhite} />
-              ) : (
-                <Text style={styles.ctaText}>
-                  {!quote
-                    ? 'Cek Biaya'
-                    : changeMode === 'refund'
-                      ? 'Ya, Refund Tiket'
-                      : quote.difference > 0
-                        ? `Lanjut Bayar ${formatIDR(quote.difference)}`
-                        : quote.difference < 0
-                          ? 'Konfirmasi Perubahan'
-                          : 'Konfirmasi Perubahan'}
-                </Text>
-              )}
-            </Pressable>
+              height={52}
+            />
           </View>
           <Text style={styles.note}>
             Perubahan tiket hanya bisa dilakukan sebelum H-6 jam keberangkatan.
@@ -812,15 +808,7 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xl,
     fontWeight: FontWeight.semibold,
   },
-  cta: {
-    height: 52,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   ctaDisabled: { opacity: 0.6 },
-  ctaText: { color: Colors.surfaceWhite, fontSize: FontSize.lg, fontWeight: FontWeight.semibold },
   note: {
     marginTop: 12,
     textAlign: 'center',

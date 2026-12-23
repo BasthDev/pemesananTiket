@@ -296,8 +296,8 @@ export default function AuthScreen() {
   // Login: hero + sheet yang overlap KE ATAS menutupi bagian bawah
   // hero (sheet lebih tinggi dari 50%). Register: full white.
   const pageH = pagerH > 0 ? pagerH : windowHeight;
-  const heroH = Math.round(pageH * 0.5);
-  const SHEET_OVERLAP = 56;
+  const heroH = Math.round(pageH * 0.55);
+  const SHEET_OVERLAP = 70;
   const sheetH = pageH - heroH + SHEET_OVERLAP;
 
   return (
@@ -364,7 +364,7 @@ export default function AuthScreen() {
                   }
                 >
                   <Image
-                    source={require('../../assets/hero2.jpg')}
+                    source={require('../../assets/hero2.png')}
                     style={styles.bgImage}
                     resizeMode="cover"
                   />
@@ -587,7 +587,7 @@ const styles = StyleSheet.create({
   },
   heroContainer: {
     position: 'absolute',
-    top: 0,
+    top: -3,
     left: 0,
     overflow: 'hidden',
   },

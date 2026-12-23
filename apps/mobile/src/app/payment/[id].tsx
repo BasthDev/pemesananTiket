@@ -60,6 +60,7 @@ export default function PaymentScreen() {
   const [routes, setRoutes] = useState<FerryRoute[]>([]);
   const [loading, setLoading] = useState(true);
   const [payState, setPayState] = useState<MorphButtonState>('idle');
+  const [paySuccessText, setPaySuccessText] = useState('Menyiapkan tiket');
   const [snapUrl, setSnapUrl] = useState<string | null>(null);
   const [snapReturnUrl, setSnapReturnUrl] = useState('');
   const [testQr, setTestQr] = useState<string | null>(null);
@@ -92,6 +93,7 @@ export default function PaymentScreen() {
   const finishPaid = useCallback(async (paidBooking: Booking) => {
     if (autoNavRef.current) return;
     autoNavRef.current = true;
+    setPaySuccessText('Menyiapkan tiket');
     setPayState('success');
     await waitMs(950);
     if (!isMountedRef.current) return;
@@ -229,6 +231,12 @@ export default function PaymentScreen() {
       }
 
       if (res.mode === 'redirect' && res.redirect_url) {
+        // Fase "sedang diproses" dulu (pola auth) — sheet Snap baru
+        // dibuka setelah tombol sempat menampilkan status memproses.
+        setPaySuccessText('Sedang diproses');
+        setPayState('success');
+        await waitMs(900);
+        if (!isMountedRef.current) return;
         // Buka Snap DI DALAM app (WebView), bukan browser eksternal.
         setSnapUrl(res.redirect_url);
         setPayState('idle');
@@ -482,7 +490,7 @@ export default function PaymentScreen() {
                 ? 'Konfirmasi Tiket (Gratis)'
                 : `Bayar ${formatIDR(booking.total_price)}`
           }
-          successText="Menyiapkan tiket"
+          successText={paySuccessText}
           onPress={handlePay}
           disabled={!canPay}
           height={54}
