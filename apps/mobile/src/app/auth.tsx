@@ -14,7 +14,6 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import MaskedViewRaw from '@react-native-masked-view/masked-view';
-import { Ionicons } from '@expo/vector-icons';
 import { TextInput as PaperTextInput } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
@@ -332,14 +331,12 @@ export default function AuthScreen() {
                   showsVerticalScrollIndicator={false}
                   nestedScrollEnabled
                 >
-                  {/* Header logo + judul disembunyikan sementara —
-                      tidak dihapus, tinggal uncomment untuk memunculkan lagi */}
-                  {/* <View style={styles.pageHeader}>
-                    <View style={styles.logoBadge}>
-                      <Ionicons name="boat" size={30} color={Colors.surfaceWhite} />
-                    </View>
-                    <Text style={styles.pageTitle}>Masuk ke NYX</Text>
-                  </View> */}
+                  {/* Satu judul display besar — logo badge disembunyikan,
+                      kata NYX tetap jadi aksen brand */}
+                  <Text style={styles.pageTitleBig}>
+                    {mode === 'login' ? 'Selamat datang di ' : 'Buat akun di '}
+                    <Text style={styles.pageTitleBrand}>NYX</Text>
+                  </Text>
 
                   <View style={styles.form}>
                     <AuthInput
@@ -389,12 +386,9 @@ export default function AuthScreen() {
                   showsVerticalScrollIndicator={false}
                   nestedScrollEnabled
                 >
-                  {/* <View style={styles.pageHeader}>
-                    <View style={styles.logoBadge}>
-                      <Ionicons name="boat" size={30} color={Colors.surfaceWhite} />
-                    </View>
-                    <Text style={styles.pageTitle}>Daftar Akun NYX</Text>
-                  </View> */}
+                  <Text style={styles.pageTitleBig}>
+                    Buat akun di <Text style={styles.pageTitleBrand}>NYX</Text>
+                  </Text>
 
                   <View style={styles.form}>
                     <AuthInput
@@ -536,6 +530,17 @@ const styles = StyleSheet.create({
     fontWeight: FontWeight.semibold,
     color: Colors.darkNavy,
     textAlign: 'center',
+  },
+  pageTitleBig: {
+    fontSize: 30,
+    fontWeight: '700',
+    color: Colors.darkNavy,
+    textAlign: 'center',
+    letterSpacing: -0.5,
+    marginBottom: 28,
+  },
+  pageTitleBrand: {
+    color: Colors.primary,
   },
   form: {
     gap: 12,
