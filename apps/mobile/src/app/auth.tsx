@@ -293,7 +293,11 @@ export default function AuthScreen() {
               {/* Halaman Masuk */}
               <View style={{ width: windowWidth, height: pagerHeight }}>
                 <ScrollView
-                  contentContainerStyle={[styles.pageScroll, { paddingTop: heroHeight + 24 }]}
+                  contentContainerStyle={[
+                    styles.pageScroll,
+                    styles.pageScrollCenter,
+                    { paddingTop: heroHeight },
+                  ]}
                   keyboardShouldPersistTaps="handled"
                   showsVerticalScrollIndicator={false}
                   nestedScrollEnabled
@@ -348,7 +352,7 @@ export default function AuthScreen() {
               {/* Halaman Daftar */}
               <View style={{ width: windowWidth, height: pagerHeight }}>
                 <ScrollView
-                  contentContainerStyle={[styles.pageScroll, { paddingTop: heroHeight + 24 }]}
+                  contentContainerStyle={styles.pageScroll}
                   keyboardShouldPersistTaps="handled"
                   showsVerticalScrollIndicator={false}
                   nestedScrollEnabled
@@ -447,6 +451,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 32,
     paddingBottom: 28,
+  },
+  pageScrollCenter: {
+    justifyContent: 'center',
   },
   screen: {
     flex: 1,
