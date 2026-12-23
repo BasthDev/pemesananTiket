@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import MaskedViewRaw from '@react-native-masked-view/masked-view';
 import { Ionicons } from '@expo/vector-icons';
 import { TextInput as PaperTextInput } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -29,6 +30,14 @@ import {
   showPopup,
   type MorphButtonState,
 } from '../components/app-ui';
+
+// Types bawaan library masih class-component lawas — cast ke
+// function component agar cocok dengan JSX transform React modern.
+const MaskedView = MaskedViewRaw as unknown as React.ComponentType<{
+  style?: object;
+  maskElement: React.ReactElement;
+  children?: React.ReactNode;
+}>;
 
 function AuthInput({
   label,
@@ -252,36 +261,38 @@ export default function AuthScreen() {
         style={styles.bgScreen}
         resizeMode="cover"
       />
-      {/* Gambar Hero — crossfade hero2.jpg → bg.png di bagian bawah.
-          bg.png jadi layer dasar di dalam container, hero2.jpg menutupi
-          bagian atas, fade terakhir semi-transparan supaya tekstur
-          bg.png "menyambung" mulus ke area di bawah hero. */}
+      {/* Gambar Hero — crossfade murni hero2.jpg → bg.png.
+          hero2.jpg dibungkus MaskedView dengan mask gradient:
+          opaque di atas → transparan (opacity 0) di bawah,
+          jadi fotonya benar-benar memudar dan bg.png di
+          belakangnya menyambung mulus ke area form. */}
       <View style={[styles.heroContainer, { width: windowWidth, height: heroHeight }]}>
         <Image
           source={require('../../assets/images/bg.png')}
           style={[styles.bgImage, { opacity: 0.2 }]}
           resizeMode="cover"
         />
-        <Image
-          source={require('../../assets/hero2.jpg')}
-          style={styles.bgImage}
-          resizeMode="cover"
-        />
-        {/* Multi-stop smooth fade — gambar tetap jelas di ~50% atas,
-            fade halus menyatu ke tekstur bg.png di bawah */}
-        <LinearGradient
-          colors={[
-            'rgba(255, 255, 255, 0)',
-            'rgba(255, 255, 255, 0)',
-            'rgba(255, 255, 255, 0.12)',
-            'rgba(255, 255, 255, 0.38)',
-            'rgba(255, 255, 255, 0.72)',
-            'rgba(255, 255, 255, 0.9)',
-          ]}
-          locations={[0, 0.5, 0.68, 0.84, 0.95, 1]}
-          style={styles.bgFade}
-          pointerEvents="none"
-        />
+        <MaskedView
+          style={StyleSheet.absoluteFill}
+          maskElement={
+            <LinearGradient
+              colors={[
+                'rgba(0, 0, 0, 1)',
+                'rgba(0, 0, 0, 1)',
+                'rgba(0, 0, 0, 0.4)',
+                'rgba(0, 0, 0, 0)',
+              ]}
+              locations={[0, 0.5, 0.8, 1]}
+              style={StyleSheet.absoluteFill}
+            />
+          }
+        >
+          <Image
+            source={require('../../assets/hero2.jpg')}
+            style={styles.bgImage}
+            resizeMode="cover"
+          />
+        </MaskedView>
       </View>
 
       <SafeAreaView style={styles.flex} edges={['top', 'bottom']}>
@@ -488,13 +499,6 @@ const styles = StyleSheet.create({
   bgImage: {
     width: '100%',
     height: '100%',
-  },
-  bgFade: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
   },
   pageHeader: {
     alignItems: 'center',
