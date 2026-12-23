@@ -10,6 +10,7 @@ export { default as FadeSlideIn } from '../FadeSlideIn';
 export { default as FadeImage } from '../FadeImage';
 export { default as ConfirmDialog } from '../ConfirmDialog';
 export { default as SnapCardSlider } from '../SnapCardSlider';
+export { default as ScrollFadeHint } from '../ScrollFadeHint';
 export { default as TripCard, type Trip } from '../TripCard';
 export { default as BannerCard } from '../BannerCard';
 export { default as PickerModal, type PickerOption } from '../PickerModal';

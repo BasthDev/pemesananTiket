@@ -27,6 +27,7 @@ import {
   SectionTitle,
   showPopup,
   LoadingView,
+  ScrollFadeHint,
   SnapCardSlider,
 } from '../../components/app-ui';
 import {
@@ -293,6 +294,8 @@ export default function HomeScreen() {
           <View style={styles.sliderWrap}>
             <SnapCardSlider
               active={isFocused}
+              autoPlay
+              showDots
               data={banners}
               keyExtractor={(b) => b.id}
               renderItem={(b) => (
@@ -319,6 +322,7 @@ export default function HomeScreen() {
             <View style={styles.sliderWrap}>
               <SnapCardSlider
                 active={isFocused}
+                showDots
                 data={promos}
                 keyExtractor={(promo) => promo.id}
                 renderItem={(promo) => (
@@ -366,13 +370,14 @@ export default function HomeScreen() {
         </FadeSlideIn>
 
         <FadeSlideIn beginY={12} active={isFocused} delay={80}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.quickScroll}
-            snapToInterval={160}
-            decelerationRate="fast"
-          >
+          <View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.quickScroll}
+              snapToInterval={148}
+              decelerationRate="fast"
+            >
             {quickActions.map((action) => (
               <Pressable
                 key={action.label}
@@ -382,9 +387,12 @@ export default function HomeScreen() {
                 ]}
                 onPress={action.onPress}
               >
-                <View style={styles.quickIcon}>
-                  <Ionicons name={action.icon} size={18} color={Colors.primary} />
-                </View>
+                <Ionicons
+                  name={action.icon}
+                  size={22}
+                  color={Colors.textSecondary}
+                  style={styles.quickIcon}
+                />
                 <Text style={styles.quickLabel} numberOfLines={1}>
                   {action.label}
                 </Text>
@@ -393,7 +401,10 @@ export default function HomeScreen() {
                 </Text>
               </Pressable>
             ))}
-          </ScrollView>
+            </ScrollView>
+            <ScrollFadeHint side="left" />
+            <ScrollFadeHint />
+          </View>
         </FadeSlideIn>
 
         {popularRoutes.length > 0 ? (
@@ -405,11 +416,12 @@ export default function HomeScreen() {
               </Pressable>
             </View>
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.routesScroll}
-            >
+            <View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.routesScroll}
+              >
               {popularRoutes.map((r) => {
                 const minPrice = r.schedules.reduce(
                   (min, s) => Math.min(min, s.price),
@@ -448,7 +460,10 @@ export default function HomeScreen() {
                   </Pressable>
                 );
               })}
-            </ScrollView>
+              </ScrollView>
+              <ScrollFadeHint side="left" />
+              <ScrollFadeHint />
+            </View>
           </FadeSlideIn>
         ) : null}
 
@@ -589,8 +604,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.xl,
     gap: 12,
   },
+
   quickItem: {
-    width: 148,
+    width: 136,
     alignItems: 'flex-start',
     backgroundColor: Colors.surfaceWhite,
     borderRadius: Radius.lg,
@@ -603,12 +619,6 @@ const styles = StyleSheet.create({
     borderColor: Colors.primary,
   },
   quickIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: Radius.sm,
-    backgroundColor: Colors.primarySoft,
-    alignItems: 'center',
-    justifyContent: 'center',
     marginBottom: 10,
   },
   quickLabel: {
