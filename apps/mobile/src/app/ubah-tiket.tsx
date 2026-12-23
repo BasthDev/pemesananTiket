@@ -17,6 +17,7 @@ import { useAuth } from '../lib/auth';
 import { useHeader } from '../lib/header';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../lib/theme';
 import { formatIDR } from '../lib/trips';
+import { delay } from '../lib/utils';
 import {
   CustomDatePicker,
   FadeSlideIn,
@@ -78,6 +79,8 @@ export default function UbahTiketScreen() {
   const [snapReturnUrl, setSnapReturnUrl] = useState('');
   const snapOpenRef = useRef(false);
   const pendingPollRef = useRef<{ adjId: string; successTitle: string } | null>(null);
+  const mountedRef = useRef(true);
+  const [ctaSuccess, setCtaSuccess] = useState(false);
 
   const titles: Record<Mode, string> = {
     refund: 'Refund Tiket',
@@ -89,6 +92,13 @@ export default function UbahTiketScreen() {
     subtitle: booking ? `Kode ${booking.id.slice(0, 8).toUpperCase()}` : '',
     leading: <HeaderBackButton />,
   });
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (ready && !session) router.replace('/auth');
@@ -204,9 +214,14 @@ export default function UbahTiketScreen() {
 
   const handleResult = async (res: AdjustmentResult, successTitle: string) => {
     if (res.mode === 'redirect' && res.redirect_url) {
-      // Buka Snap DI DALAM app (WebView), sama seperti halaman pembayaran.
+      // Fase "sedang diproses" dulu (pola auth/payment) — sheet Snap
+      // baru dibuka setelah tombol sempat menampilkan status memproses.
       setSnapReturnUrl(Linking.createURL('/payment/done'));
+      setCtaSuccess(true);
+      await delay(900);
+      if (!mountedRef.current) return;
       setSnapUrl(res.redirect_url);
+      setCtaSuccess(false);
       setActing(false);
       void pollAdjustment(res.adjustment.id, successTitle);
       return;
@@ -247,6 +262,7 @@ export default function UbahTiketScreen() {
   const resumePayment = async () => {
     if (!pendingAdj || acting) return;
     setActing(true);
+    setCtaSuccess(false);
     try {
       const res = await AdjustmentService.pay(
         pendingAdj.id,
@@ -266,6 +282,7 @@ export default function UbahTiketScreen() {
   const doQuote = async () => {
     if (!booking || quoting) return;
     setQuoting(true);
+    setCtaSuccess(false);
     setQuote(null);
     try {
       let body: Record<string, unknown>;
@@ -314,6 +331,7 @@ export default function UbahTiketScreen() {
   const doSubmit = async () => {
     if (!booking || acting) return;
     setActing(true);
+    setCtaSuccess(false);
     try {
       let res: AdjustmentResult;
       if (changeMode === 'refund') {
@@ -603,7 +621,7 @@ export default function UbahTiketScreen() {
               </Pressable>
             ) : null}
             <MorphingLoadingButton
-              state={acting || quoting ? 'loading' : 'idle'}
+              state={ctaSuccess ? 'success' : acting || quoting ? 'loading' : 'idle'}
               idleText={
                 !quote
                   ? 'Cek Biaya'
@@ -613,7 +631,7 @@ export default function UbahTiketScreen() {
                       ? `Lanjut Bayar ${formatIDR(quote.difference)}`
                       : 'Konfirmasi Perubahan'
               }
-              successText="Berhasil"
+              successText={ctaSuccess ? 'Sedang diproses' : 'Berhasil'}
               onPress={quote ? doSubmit : doQuote}
               disabled={acting}
               height={52}

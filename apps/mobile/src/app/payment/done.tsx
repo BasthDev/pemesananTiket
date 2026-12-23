@@ -11,7 +11,19 @@ import { SketchSpinner } from '../../components/app-ui';
 // deep link sampai saat payment screen tidak sedang polling.
 export default function PaymentDoneScreen() {
   useEffect(() => {
-    const t = setTimeout(() => router.replace('/(main)/riwayat'), 1200);
+    const t = setTimeout(() => {
+      // Deep link biasanya mendarat DI ATAS payment/[id] yang masih
+      // polling — cukup kembali agar polling itu yang menavigasi ke
+      // detail tiket. replace() ke riwayat di sini akan mencuri top
+      // stack dan menyebabkan double-navigate (payment screen
+      // "zombie" tertinggal → user harus back 2x).
+      // Hanya fallback ke riwayat saat cold start (tidak ada stack).
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace('/(main)/riwayat');
+      }
+    }, 1200);
     return () => clearTimeout(t);
   }, []);
 
