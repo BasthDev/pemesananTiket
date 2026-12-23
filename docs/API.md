@@ -144,6 +144,11 @@ Kode status: `400` input tidak valid · `401` token tidak valid · `402` poin ti
 
 Hanya rute & jadwal `active = true` dan dalam `days_of_week` yang muncul.
 
+> **Performa:** response endpoint ini di-cache server-side maks **15 detik**
+> (invalidate instan saat admin create/update/delete rute atau jadwal).
+> `available` bisa stale beberapa detik — hold booking tetap divalidasi
+> atomik di server, jadi tidak mungkin oversell.
+
 ### 3.2 Daftar Kelas Kapal
 
 - **Endpoint:** `GET /api/v1/trips/classes`

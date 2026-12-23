@@ -33,6 +33,14 @@ func (r *DeviceTokenRepository) DeleteByToken(ctx context.Context, userID, token
 	return err
 }
 
+// DeleteByTokenValue menghapus token di SEMUA user — dipakai saat FCM
+// melaporkan token invalid (device uninstall/ganti token), jadi token
+// mati tidak menumpuk di DB.
+func (r *DeviceTokenRepository) DeleteByTokenValue(ctx context.Context, token string) error {
+	_, err := r.db.Exec(ctx, `DELETE FROM public.device_tokens WHERE token = $1`, token)
+	return err
+}
+
 // TokensByUser mengembalikan semua token aktif milik user.
 func (r *DeviceTokenRepository) TokensByUser(ctx context.Context, userID string) ([]string, error) {
 	rows, err := r.db.Query(ctx, `

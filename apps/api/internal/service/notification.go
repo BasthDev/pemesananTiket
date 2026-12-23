@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"log"
 	"sync"
 
@@ -54,7 +55,16 @@ func (s *NotificationService) SendToUser(userID, title, body string, data map[st
 			wg.Add(1)
 			go func(tok string) {
 				defer wg.Done()
-				if err := s.fcm.Send(ctx, tok, title, body, data); err != nil {
+				err := s.fcm.Send(ctx, tok, title, body, data)
+				switch {
+				case err == nil:
+				case errors.Is(err, gateway.ErrTokenInvalid):
+					// Token mati (app uninstall/token refresh) — bersihkan
+					// dari DB agar tidak terus dikirimi.
+					if derr := s.tokens.DeleteByTokenValue(ctx, tok); derr != nil {
+						log.Printf("[notif] gagal hapus token invalid: %v", derr)
+					}
+				default:
 					log.Printf("[notif] fcm send gagal user=%s: %v", userID, err)
 				}
 			}(t)

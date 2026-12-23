@@ -45,6 +45,10 @@ func (f *FCM) Enabled() bool {
 
 func (f *FCM) Name() string { return "fcm" }
 
+// ErrTokenInvalid — token device sudah tidak valid di FCM (uninstalled/
+// refresh). Caller harus menghapus token dari DB agar tidak retry selamanya.
+var ErrTokenInvalid = errors.New("fcm: device token tidak valid")
+
 type fcmTokenResp struct {
 	AccessToken string `json:"access_token"`
 	ExpiresIn   int    `json:"expires_in"`
@@ -128,20 +132,43 @@ func (f *FCM) Send(ctx context.Context, deviceToken, title, body string, data ma
 	}
 	payload, _ := json.Marshal(msg)
 	url := fmt.Sprintf("https://fcm.googleapis.com/v1/projects/%s/messages:send", f.projectID)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+
+	// Retry 1x untuk error transient (network/5xx). Token invalid
+	// (404/UNREGISTERED) tidak di-retry — langsung lapor ke caller.
+	var res *http.Response
+	var respBody []byte
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			time.Sleep(500 * time.Millisecond)
+		}
+		var req *http.Request
+		req, err = http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+at)
+		res, err = f.http.Do(req)
+		if err != nil {
+			continue // network error → retry
+		}
+		respBody, _ = io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		res.Body.Close()
+		if res.StatusCode < 500 {
+			break // 4xx final (termasuk token invalid), 2xx sukses
+		}
+		// 5xx → retry sekali
+	}
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+at)
-	res, err := f.http.Do(req)
-	if err != nil {
-		return err
+	if res.StatusCode == http.StatusOK {
+		return nil
 	}
-	defer res.Body.Close()
-	respBody, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("fcm send %d: %s", res.StatusCode, string(respBody))
+	if res.StatusCode == http.StatusNotFound ||
+		strings.Contains(string(respBody), "UNREGISTERED") ||
+		strings.Contains(string(respBody), "INVALID_ARGUMENT") && strings.Contains(string(respBody), "token") {
+		return ErrTokenInvalid
 	}
-	return nil
+	return fmt.Errorf("fcm send %d: %s", res.StatusCode, string(respBody))
 }

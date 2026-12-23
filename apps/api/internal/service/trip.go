@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -30,13 +31,30 @@ var (
 	ErrPaymentInProgress  = errors.New("pembayaran sedang diproses, coba lagi sebentar")
 )
 
+// routesCacheTTL — cache server-side untuk endpoint terpanas
+// (/trips/routes). Perubahan admin langsung meng-invalidate cache,
+// TTL hanya backstop untuk perubahan langsung di DB.
+const routesCacheTTL = 15 * time.Second
+
 type TripService struct {
 	repo    *repository.TripRepository
 	content *repository.ContentRepository // untuk validasi vessel_id
+
+	cacheMu   sync.RWMutex
+	routesCache []domain.RouteWithSailings
+	routesAt    time.Time
 }
 
 func NewTripService(repo *repository.TripRepository, content *repository.ContentRepository) *TripService {
 	return &TripService{repo: repo, content: content}
+}
+
+// invalidateRoutesCache dipanggil setelah mutasi rute/sailing oleh admin.
+func (s *TripService) invalidateRoutesCache() {
+	s.cacheMu.Lock()
+	s.routesCache = nil
+	s.routesAt = time.Time{}
+	s.cacheMu.Unlock()
 }
 
 // Classes mengembalikan semua nama kelas yang dijual di sailings aktif.
@@ -45,7 +63,23 @@ func (s *TripService) Classes(ctx context.Context) ([]string, error) {
 }
 
 func (s *TripService) ListRoutes(ctx context.Context) ([]domain.RouteWithSailings, error) {
-	return s.repo.ListRoutesWithSailings(ctx)
+	s.cacheMu.RLock()
+	if s.routesCache != nil && time.Since(s.routesAt) < routesCacheTTL {
+		out := s.routesCache
+		s.cacheMu.RUnlock()
+		return out, nil
+	}
+	s.cacheMu.RUnlock()
+
+	routes, err := s.repo.ListRoutesWithSailings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.cacheMu.Lock()
+	s.routesCache = routes
+	s.routesAt = time.Now()
+	s.cacheMu.Unlock()
+	return routes, nil
 }
 
 // ---------- Admin inventory (jadwal, kapal, harga, kelas) ----------
@@ -84,6 +118,7 @@ func (s *TripService) CreateRoute(ctx context.Context, in *domain.RouteInput) (*
 		}
 		return nil, err
 	}
+	s.invalidateRoutesCache()
 	return rt, nil
 }
 
@@ -102,6 +137,7 @@ func (s *TripService) UpdateRoute(ctx context.Context, id string, in *domain.Rou
 	if !ok {
 		return nil, ErrNotFound
 	}
+	s.invalidateRoutesCache()
 	return rt, nil
 }
 
@@ -120,6 +156,7 @@ func (s *TripService) DeleteRoute(ctx context.Context, id string) error {
 	if !ok {
 		return ErrNotFound
 	}
+	s.invalidateRoutesCache()
 	return nil
 }
 
@@ -209,6 +246,7 @@ func (s *TripService) CreateSailing(ctx context.Context, in *domain.SailingInput
 		}
 		return nil, err
 	}
+	s.invalidateRoutesCache()
 	return sl, nil
 }
 
@@ -267,6 +305,7 @@ func (s *TripService) UpdateSailing(ctx context.Context, id string, in *domain.S
 	if !ok {
 		return nil, ErrNotFound
 	}
+	s.invalidateRoutesCache()
 	return sl, nil
 }
 
@@ -285,5 +324,6 @@ func (s *TripService) DeleteSailing(ctx context.Context, id string) error {
 	if !ok {
 		return ErrNotFound
 	}
+	s.invalidateRoutesCache()
 	return nil
 }
