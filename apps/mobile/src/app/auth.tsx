@@ -242,9 +242,6 @@ export default function AuthScreen() {
 
   // Tinggi hero banner dibuat 45% tinggi layar agar lebih lega untuk transisi fade bertingkat
   const heroHeight = Math.round(windowHeight * 0.45);
-  const baseBgColor = Array.isArray(Colors.bgGradient)
-    ? Colors.bgGradient[0]
-    : Colors.surfaceWhite;
 
   return (
     <LinearGradient colors={Colors.bgGradient} style={styles.screen}>
@@ -255,15 +252,23 @@ export default function AuthScreen() {
         style={styles.bgScreen}
         resizeMode="cover"
       />
-      {/* Gambar Hero Full Width tanpa opacity atas */}
+      {/* Gambar Hero — crossfade hero2.jpg → bg.png di bagian bawah.
+          bg.png jadi layer dasar di dalam container, hero2.jpg menutupi
+          bagian atas, fade terakhir semi-transparan supaya tekstur
+          bg.png "menyambung" mulus ke area di bawah hero. */}
       <View style={[styles.heroContainer, { width: windowWidth, height: heroHeight }]}>
+        <Image
+          source={require('../../assets/images/bg.png')}
+          style={[styles.bgImage, { opacity: 0.2 }]}
+          resizeMode="cover"
+        />
         <Image
           source={require('../../assets/hero2.jpg')}
           style={styles.bgImage}
           resizeMode="cover"
         />
-        {/* Multi-stop smooth fade ke warna latar belakang —
-            gambar tetap jelas di ~55% atas, fade halus di sisanya */}
+        {/* Multi-stop smooth fade — gambar tetap jelas di ~50% atas,
+            fade halus menyatu ke tekstur bg.png di bawah */}
         <LinearGradient
           colors={[
             'rgba(255, 255, 255, 0)',
@@ -271,7 +276,7 @@ export default function AuthScreen() {
             'rgba(255, 255, 255, 0.12)',
             'rgba(255, 255, 255, 0.38)',
             'rgba(255, 255, 255, 0.72)',
-            baseBgColor,
+            'rgba(255, 255, 255, 0.9)',
           ]}
           locations={[0, 0.5, 0.68, 0.84, 0.95, 1]}
           style={styles.bgFade}
