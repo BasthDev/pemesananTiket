@@ -25,9 +25,10 @@ import {
 } from '../components/app-ui';
 
 export default function VerifyOtpScreen() {
-  const { email } = useLocalSearchParams<{ email?: string }>();
+  const { email, mode } = useLocalSearchParams<{ email?: string; mode?: string }>();
   const { refreshProfile } = useAuth();
   const targetEmail = String(email ?? '').trim();
+  const isRecovery = mode === 'recovery';
 
   const [otpCode, setOtpCode] = useState('');
   const [btnState, setBtnState] = useState<MorphButtonState>('idle');
@@ -39,8 +40,10 @@ export default function VerifyOtpScreen() {
   const isLoading = btnState !== 'idle' || isResending;
 
   useHeader({
-    title: 'Verifikasi Email',
-    subtitle: 'Konfirmasi kode OTP 6 digit Anda',
+    title: isRecovery ? 'Reset Password' : 'Verifikasi Email',
+    subtitle: isRecovery
+      ? 'Konfirmasi kode OTP untuk reset password'
+      : 'Konfirmasi kode OTP 6 digit Anda',
     leading: <HeaderBackButton />,
   });
 
@@ -84,6 +87,15 @@ export default function VerifyOtpScreen() {
 
     setBtnState('loading');
     try {
+      if (isRecovery) {
+        await AuthService.verifyRecoveryOtp(targetEmail, token);
+        if (!isMountedRef.current) return;
+        setBtnState('success');
+        showPopup({ type: 'success', title: 'Terverifikasi', message: 'Lanjut buat password baru' });
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        if (isMountedRef.current) router.replace('/reset-password');
+        return;
+      }
       await AuthService.verifySignupOtp(targetEmail, token);
       await refreshProfile();
       if (!isMountedRef.current) return;
@@ -105,7 +117,11 @@ export default function VerifyOtpScreen() {
     if (isLoading || resendCooldown > 0 || !targetEmail) return;
     setIsResending(true);
     try {
-      await AuthService.resendSignupOtp(targetEmail);
+      if (isRecovery) {
+        await AuthService.sendPasswordResetOtp(targetEmail);
+      } else {
+        await AuthService.resendSignupOtp(targetEmail);
+      }
       showPopup({
         type: 'success',
         title: 'OTP Dikirim Ulang',

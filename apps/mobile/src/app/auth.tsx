@@ -370,6 +370,14 @@ export default function AuthScreen() {
                       secureTextEntry
                     />
 
+                    <Pressable
+                      onPress={() => router.push('/forgot-password')}
+                      disabled={isLoading}
+                      style={styles.forgotBtn}
+                    >
+                      <Text style={styles.forgotText}>Lupa password?</Text>
+                    </Pressable>
+
                     <MorphingLoadingButton
                       state={btnStates.login}
                       idleText="Masuk"
@@ -431,7 +439,7 @@ export default function AuthScreen() {
 
                     <AuthInput
                       label="Nomor HP Aktif"
-                      icon="call-outline"
+                      icon="phone-outline"
                       value={phone}
                       onChangeText={setPhone}
                       keyboardType="phone-pad"
@@ -572,6 +580,16 @@ const styles = StyleSheet.create({
   },
   input: {
     backgroundColor: Colors.surfaceWhite,
+  },
+  forgotBtn: {
+    alignSelf: 'flex-end',
+    paddingVertical: 4,
+    marginTop: -4,
+  },
+  forgotText: {
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.semibold,
+    color: Colors.primary,
   },
   switchBtn: {
     alignItems: 'center',

@@ -83,6 +83,34 @@ export const AuthService = {
     }
   },
 
+  async sendPasswordResetOtp(email: string) {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+    if (error) {
+      throw new Error(friendlyError(error, 'Gagal mengirim kode OTP ke email.'));
+    }
+  },
+
+  async verifyRecoveryOtp(email: string, token: string) {
+    const { data, error } = await supabase.auth.verifyOtp({
+      email: email.trim(),
+      token: token.trim(),
+      type: 'recovery',
+    });
+    if (error) {
+      throw new Error(friendlyError(error, 'Kode OTP salah atau sudah kedaluwarsa.'));
+    }
+    return data;
+  },
+
+  async updatePassword(newPassword: string) {
+    const { error } = await supabase.auth.updateUser({
+      password: newPassword,
+    });
+    if (error) {
+      throw new Error(friendlyError(error, 'Gagal mengganti password.'));
+    }
+  },
+
   async signOut() {
     try {
       await supabase.auth.signOut();
