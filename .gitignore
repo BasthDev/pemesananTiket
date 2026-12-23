@@ -11,3 +11,6 @@ stress-retest-results.json
 stress-run.log
 stress_token.txt
 apps/api/tmpdb.exe
+
+# dokumen privat (pricing, negosiasi, personal) — TIDAK untuk repo publik
+private/

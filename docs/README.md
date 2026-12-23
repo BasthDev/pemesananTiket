@@ -18,6 +18,8 @@ Selamat datang di dokumentasi teknis **NYX Project** (`d:\nyx-project`). Dokumen
 | [PAYMENT.md](./PAYMENT.md) | Payment gateway Midtrans Snap: webhook, late-payment settle, anti double-pay, auto-refund, test mode, dan deploy. |
 | [UI_COMPONENTS.md](./UI_COMPONENTS.md) | Sistem desain NYX, daftar komponen UI yang diadopsi dari `mandorajav2`, dan penggunaan toast (`showPopup`). |
 | [SETUP.md](./SETUP.md) | Panduan environment variable, menjalankan Go API & Expo mobile, Docker, serta troubleshooting jaringan. |
+| [PROPOSAL_FITUR.md](./PROPOSAL_FITUR.md) | Proposal fitur & status sistem untuk presentasi ke pemangku kepentingan. |
+| [UNBUILT_FEATURES_DATA.md](./UNBUILT_FEATURES_DATA.md) | Fitur yang belum dibangun & data pendukung perencanaannya. |
 
 ## Stack Teknologi
 
