@@ -444,6 +444,11 @@ export default function PesanScreen() {
     setKids([]);
     setCabinClass(CLASSES[0]);
     setRedemptionId(null);
+    showPopup({
+      type: 'info',
+      title: 'Form Direset',
+      message: 'Semua pilihan rute, jadwal, dan penumpang telah dikosongkan.',
+    });
   }, []);
 
   useFocusEffect(
@@ -846,7 +851,7 @@ export default function PesanScreen() {
               <PickerModal
                 visible={couponPicker}
                 title="Pilih Kupon"
-                presentation="sheet"
+                presentation="screen"
                 searchable={false}
                 options={[
                   { id: '', label: 'Tanpa kupon' },
