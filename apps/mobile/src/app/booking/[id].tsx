@@ -41,6 +41,45 @@ function formatDate(iso: string): string {
   });
 }
 
+interface LegContentProps {
+  label: string;
+  dateISO: string;
+  depart?: string;
+  arrive?: string;
+  carrier?: string;
+  duration?: string;
+  fromName?: string;
+  toName?: string;
+}
+
+function LegContent({
+  label,
+  dateISO,
+  depart,
+  arrive,
+  carrier,
+  duration,
+  fromName,
+  toName,
+}: LegContentProps) {
+  const metaParts = [carrier, duration].filter(Boolean).join(' • ');
+  const routeLabel =
+    fromName && toName ? `${fromName} → ${toName}` : null;
+  return (
+    <View style={styles.legContent}>
+      <View style={styles.legHeadRow}>
+        <Text style={styles.legLabel}>{label}</Text>
+        <Text style={styles.legDate}>{formatDate(dateISO)}</Text>
+      </View>
+      <Text style={styles.legTimes}>
+        {depart && arrive ? `${depart} – ${arrive}` : formatDate(dateISO)}
+      </Text>
+      {metaParts ? <Text style={styles.legMeta}>{metaParts}</Text> : null}
+      {routeLabel ? <Text style={styles.legMeta}>{routeLabel}</Text> : null}
+    </View>
+  );
+}
+
 function formatDateTime(iso: string | null): string {
   if (!iso) return '-';
   const d = new Date(iso);
@@ -66,7 +105,7 @@ export default function BookingDetailScreen() {
 
   useHeader({
     title: 'Detail Tiket',
-    subtitle: booking ? `Kode ${booking.id.slice(0, 8).toUpperCase()}` : '',
+    subtitle: booking?.code ? `Kode ${booking.code}` : '',
     leading: <HeaderBackButton />,
   });
 
@@ -160,38 +199,68 @@ export default function BookingDetailScreen() {
       >
         <FadeSlideIn beginY={14}>
           <View style={styles.statusCard}>
-            <View style={[styles.badge, { backgroundColor: meta.bg }]}>
-              <Text style={[styles.badgeText, { color: meta.color }]}>
-                {displayStatus === 'held'
-                  ? `Menunggu Bayar • Sisa Waktu ${formatTimeLeft(booking.payment_expires_at, now)}`
-                  : meta.label}
-              </Text>
+            <View style={styles.statusTopRow}>
+              <View style={[styles.badge, { backgroundColor: meta.bg }]}>
+                <Text style={[styles.badgeText, { color: meta.color }]}>
+                  {meta.label}
+                </Text>
+              </View>
+              {displayStatus === 'held' ? (
+                <Text
+                  style={[
+                    styles.countdown,
+                    holdExpired && styles.countdownExpired,
+                  ]}
+                >
+                  {holdExpired
+                    ? 'Waktu habis'
+                    : `Sisa waktu ${formatTimeLeft(booking.payment_expires_at, now)}`}
+                </Text>
+              ) : null}
             </View>
             <Text style={styles.routeTitle}>
               {route ? `${route.from} → ${route.to}` : booking.route_id}
             </Text>
             <Text style={styles.routeSub}>
-              Pergi • {formatDate(booking.departure_date)}
-              {sailing ? ` • ${sailing.depart} – ${sailing.arrive}` : ''}
+              {booking.trip_type === 'roundtrip' ? 'Pulang–pergi' : 'Perjalanan sekali jalan'}
+              {`  •  ${booking.code}`}
             </Text>
-            {sailing ? (
-              <Text style={styles.routeSub}>
-                {sailing.carrier} • {sailing.duration}
-              </Text>
-            ) : null}
-            {booking.return_departure_date ? (
-              <>
-                <Text style={styles.routeSub}>
-                  Pulang • {formatDate(booking.return_departure_date)}
-                  {retSailing ? ` • ${retSailing.depart} – ${retSailing.arrive}` : ''}
-                </Text>
-                {retSailing ? (
-                  <Text style={styles.routeSub}>
-                    {retSailing.carrier} • {retSailing.duration}
-                  </Text>
+
+            <View style={styles.itinerary}>
+              <View style={styles.legRail}>
+                <View style={styles.legDot} />
+                {booking.return_departure_date ? (
+                  <>
+                    <View style={styles.legLine} />
+                    <View style={[styles.legDot, styles.legDotEnd]} />
+                  </>
                 ) : null}
-              </>
-            ) : null}
+              </View>
+              <View style={styles.legBody}>
+                <LegContent
+                  label="Pergi"
+                  dateISO={booking.departure_date}
+                  depart={sailing?.depart}
+                  arrive={sailing?.arrive}
+                  carrier={sailing?.carrier}
+                  duration={sailing?.duration}
+                  fromName={route?.from}
+                  toName={route?.to}
+                />
+                {booking.return_departure_date ? (
+                  <LegContent
+                    label="Pulang"
+                    dateISO={booking.return_departure_date}
+                    depart={retSailing?.depart}
+                    arrive={retSailing?.arrive}
+                    carrier={retSailing?.carrier}
+                    duration={retSailing?.duration}
+                    fromName={route?.to}
+                    toName={route?.from}
+                  />
+                ) : null}
+              </View>
+            </View>
           </View>
         </FadeSlideIn>
 
@@ -230,7 +299,7 @@ export default function BookingDetailScreen() {
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Tipe</Text>
               <Text style={styles.infoValue}>
-                {booking.trip_type === 'roundtrip' ? 'Pulang – pergi' : 'Pergi saja'}
+                {booking.trip_type === 'roundtrip' ? 'Pulang–pergi' : 'Sekali jalan'}
               </Text>
             </View>
             <View style={styles.infoRow}>
@@ -266,27 +335,19 @@ export default function BookingDetailScreen() {
           <View style={styles.card}>
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Kode booking</Text>
-              <Text style={styles.infoValue}>{booking.id.slice(0, 8).toUpperCase()}</Text>
+              <Text style={[styles.infoValue, styles.tabular]}>{booking.code}</Text>
             </View>
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Dibuat</Text>
               <Text style={styles.infoValue}>{formatDateTime(booking.created_at)}</Text>
             </View>
             {booking.status === 'held' ? (
-              <>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Sisa waktu</Text>
-                  <Text style={[styles.infoValue, styles.infoWarn, styles.tabular]}>
-                    {holdExpired ? 'Waktu habis' : formatTimeLeft(booking.payment_expires_at, now)}
-                  </Text>
-                </View>
-                <View style={styles.infoRow}>
-                  <Text style={styles.infoLabel}>Bayar sebelum</Text>
-                  <Text style={[styles.infoValue, styles.infoWarn]}>
-                    {formatDateTime(booking.payment_expires_at)}
-                  </Text>
-                </View>
-              </>
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Bayar sebelum</Text>
+                <Text style={[styles.infoValue, styles.infoWarn]}>
+                  {formatDateTime(booking.payment_expires_at)}
+                </Text>
+              </View>
             ) : null}
             {booking.paid_at ? (
               <View style={styles.infoRow}>
@@ -455,13 +516,27 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.borderCard,
     padding: Spacing.lg,
+  },
+  statusTopRow: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 12,
+  },
+  countdown: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+    color: Colors.warning,
+    fontVariant: ['tabular-nums'],
+  },
+  countdownExpired: {
+    color: Colors.textSecondary,
   },
   badge: {
     paddingHorizontal: 12,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: Radius.pill,
-    marginBottom: 10,
   },
   badgeText: {
     fontSize: FontSize.sm,
@@ -477,6 +552,64 @@ const styles = StyleSheet.create({
     fontSize: FontSize.md,
     color: Colors.textSecondary,
     marginTop: 4,
+  },
+  itinerary: {
+    flexDirection: 'row',
+    marginTop: 16,
+  },
+  legRail: {
+    width: 20,
+    alignItems: 'center',
+  },
+  legDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: Colors.primary,
+    marginTop: 5,
+  },
+  legDotEnd: {
+    backgroundColor: Colors.textSecondary,
+  },
+  legLine: {
+    flex: 1,
+    width: 2,
+    backgroundColor: Colors.borderCard,
+    marginVertical: 4,
+  },
+  legBody: {
+    flex: 1,
+    gap: 20,
+  },
+  legContent: {
+    gap: 2,
+  },
+  legHeadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  legLabel: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+    color: Colors.primary,
+  },
+  legDate: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+  },
+  legTimes: {
+    fontSize: FontSize.xxl,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+    fontVariant: ['tabular-nums'],
+    marginTop: 4,
+  },
+  legMeta: {
+    fontSize: FontSize.sm,
+    color: Colors.textSecondary,
+    marginTop: 2,
   },
   card: {
     backgroundColor: Colors.surfaceWhite,
@@ -525,7 +658,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 6,
+    paddingVertical: 8,
   },
   infoLabel: {
     fontSize: FontSize.md,
@@ -562,7 +695,7 @@ const styles = StyleSheet.create({
   },
   ctaRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 12,
   },
   ctaFlex: {
     flex: 1,
@@ -617,7 +750,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 10,
+    paddingVertical: 12,
   },
   actionIcon: {
     width: 36,
