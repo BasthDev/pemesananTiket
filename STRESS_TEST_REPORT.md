@@ -26,7 +26,7 @@
 | **Retest ke produksi pasca-deploy (final)** | 39 assertion | **39/39 PASS** |
 | OTP forgot-password interaktif | verify → update → login → refresh | **4/4 PASS** |
 
-**9 bug/masalah ditemukan, semua sudah di-fix, di-deploy, dan diverifikasi di produksi:**
+**9 bug/masalah ditemukan (ringkasan di bawah memuat 7 yang paling signifikan; 2 sisanya observasi minor di tabel), semua sudah di-fix, di-deploy, dan diverifikasi di produksi:**
 1. Path ID non-UUID → HTTP 500 + bocor SQLSTATE mentah → kini 400
 2. `trip_type=roundtrip` tanpa kaki pulang bisa dibuat → kini 400
 3. Admin create promotion tanpa `trip_types` → 500 → kini default `["oneway","roundtrip"]`
@@ -158,7 +158,7 @@ Booking ditandai `paid` langsung di DB + row `payment_transactions` — **simula
 - Booking ditandai `refunded` + kursi dilepas + poin di-clawback **dalam satu transaksi DB**, baru kemudian gateway refund dipanggil per transaksi.
 - **Kegagalan gateway tidak disembunyikan:** tx yang gagal refund ditandai `refund_required` + adjustment jadi `refund_required` → antrian kerja manual admin, bukan ditandai sukses.
 - **Idempotency refund:** `refund_key` ke Midtrans deterministik — `orderID + "-r" + refunded_amount + "-" + amount`. `refunded_amount` hanya bertambah setelah refund sukses dan `amount` membedakan partial refund bernominal sama → retry memakai key sama → provider dedupe. **Respons duplikat dikenali eksplisit** (`ErrRefundDuplicate`, pola ketat `refund_key`+`already/duplicat`): artinya refund sudah tercatat di gateway → DB disinkronkan (`refunded_amount` + status), BUKAN dilempar ke `refund_required` selamanya. Error lain (mis. order belum paid) tetap → `refund_required`.
-- **Resolusi antrian refund:** `GET /admin/payments/refund-queue` (admin only, 403 untuk user biasa — terverifikasi) + `POST /admin/payments/{orderID}/retry-refund`. Nominal refund yang gagal disimpan di `payment_transactions.refund_pending_amount` saat pertama gagal → **retry mengeksekusi nominal EKSAC yang sama** → `refund_key` otomatis identik → dedupe provider terjamin, over-refund mustahil walau multi-tx/partial. Kolom dibersihkan otomatis saat status keluar dari `refund_required`.
+- **Resolusi antrian refund:** `GET /admin/payments/refund-queue` (admin only, 403 untuk user biasa — terverifikasi) + `POST /admin/payments/{orderID}/retry-refund`. Nominal refund yang gagal disimpan di `payment_transactions.refund_pending_amount` saat pertama gagal → **retry mengeksekusi nominal **EKSAC** yang sama** → `refund_key` otomatis identik → dedupe provider terjamin, over-refund mustahil walau multi-tx/partial. Kolom dibersihkan otomatis saat status keluar dari `refund_required`.
 - **Celah yang tersisa (belum bisa diverifikasi penuh):** refund terhadap transaksi Snap yang benar-benar settle di sandbox Midtrans belum dites end-to-end (butuh pembayaran sandbox riil via Snap redirect). Ini masuk daftar sisa pekerjaan.
 
 ### P8 — Check-in/Scan Tiket ✅
@@ -204,6 +204,22 @@ Booking ditandai `paid` langsung di DB + row `payment_transactions` — **simula
 | Create promotion tanpa `trip_types` | fixed → 201 default `["oneway","roundtrip"]` |
 | `GET /admin/promotions`, `/admin/sailings` | 200 |
 
+### P13 — Real-Money E2E Midtrans Sandbox ✅ (23 Des 2026)
+
+Pembayaran **riil** via Snap sandbox (bukan simulasi DB) dengan kartu test Visa `4811…1114`, dieksekusi end-to-end di browser:
+
+| Langkah | Hasil |
+|---|---|
+| Hold booking Rp50.000 → `POST /pay` | 200 `mode=redirect` + Snap URL asli |
+| Bayar via Snap UI (kartu test, 3DS) | Halaman `#/success` — "Pembayaran berhasil" |
+| Webhook `midtrans/notify` settle | booking → `paid`, `payment_transactions.status=paid` + `channel_order_id` terisi |
+| Poin loyalty | `user_points.balance=50`, ledger `earn_purchase +50` (Rp50.000 ÷ Rp1.000) |
+| E-ticket | booking `paid` bisa di-scan check-in (kode `NYX-XXXXXX`) |
+| **Refund riil via API** | adjustment `completed` → **Midtrans refund API benar-benar dipanggil** → tx `status=refunded`, `refunded_amount=50000`, `refund_pending_amount=NULL` (terbersihkan) |
+| Clawback poin | ledger `refund_clawback -50`, balance kembali 0 |
+
+**Kesimpulan:** seluruh rantai uang asli (charge → webhook settle → poin → tiket → gateway refund) terverifikasi terhadap Midtrans sandbox live. Satu-satunya yang belum teruji adalah respons error duplikat `refund_key` yang asli dari Midtrans (butuh skenario refund gagal-lalu-retry dengan gateway timeout) — logic `ErrRefundDuplicate` sudah defensif dan ter-cover unit-level.
+
 ### P12 — Profile ✅
 
 `PUT /profile` → 200; malformed body → 400.
@@ -228,7 +244,7 @@ Observasi: username 1 karakter diterima (tidak ada min-length server-side). Mino
 ## Observasi Performa — dengan koreksi
 
 - **DB stress test (200 goroutine, pool 15 koneksi Supabase pooler session mode):** semua invariant `remaining + active = total` terjaga; p50 latency ~13s untuk 200 concurrent.
-- **Koreksi atas klaim sebelumnya:** menyalahkan pooler saja terlalu cepat. Latency sebesar itu juga bisa diperparah oleh (a) transaksi yang terlalu lama memegang row-lock/`FOR UPDATE` (mis. `HoldBooking` mengunci sailing + `ExpireStaleHolds` di tx yang sama), (b) tidak adanya statement timeout, (c) lock contention pada JSONB capacity. **Rekomendasi sebelum upgrade pooler:** instrumentasi durasi per-query/tx (mis. `pgx` tracer atau `log_min_duration_statement`), cek `pg_stat_activity` untuk `wait_event` selama beban, dan pertimbangkan `SET LOCAL statement_timeout` di tx kritis. Baru setelah itu keputusan pooler transaction-mode / limit lebih tinggi bisa dinilai dengan data.
+- **Koreksi atas klaim sebelumnya:** menyalahkan pooler saja terlalu cepat. Latency sebesar itu juga bisa diperparah oleh (a) transaksi yang terlalu lama memegang row-lock/`FOR UPDATE` (mis. `HoldBooking` mengunci sailing + `ExpireStaleHolds` di tx yang sama), (b) tidak adanya statement timeout, (c) lock contention pada JSONB capacity. **Rekomendasi sebelum upgrade pooler:** ~~instrumentasi durasi per-query~~ ✅ sudah live (`slowQueryTracer`, pgx — query >500ms dicatat ke log API); cek `pg_stat_activity` untuk `wait_event` selama beban, dan pertimbangkan `SET LOCAL statement_timeout` di tx kritis. Setelah data tracer terkumpul, keputusan pooler transaction-mode / limit lebih tinggi bisa dinilai dengan data.
 - **HTTP reads:** p50 ~90–130ms, p95 ~150–240ms — sehat.
 - **Email rate limit Supabase:** resend OTP kena 429 cooldown ~57s — bawaan Supabase.
 - **Midtrans call** menambah ~300ms di endpoint pay — normal.
@@ -257,6 +273,6 @@ Cleanup: script otomatis menghapus sailing/booking/user test yang dibuat. Data s
 
 1. ~~Deploy fix API ke VPS~~ — ✅ selesai via SSH langsung + key `nyx_vps`. Produksi menjalankan binary terbaru; retest 39/39 PASS.
 2. ~~OTP signup end-to-end~~ — ✅ selesai: verify signup → session → login semua 200.
-3. **Payment end-to-end Midtrans sandbox** — bayar Snap riil dengan kartu test Midtrans untuk memvalidasi webhook settle → poin → e-ticket → refund transaksi yang benar-benar settled.
-4. **Instrumentasi latency DB** — ukur durasi tx/query sebelum memutuskan upgrade pooler (lihat Observasi Performa).
+3. ~~Payment end-to-end Midtrans sandbox~~ — ✅ selesai: bayar Snap riil (kartu test) → webhook settle → poin → refund riil via gateway, semua terverifikasi (lihat P13).
+4. ~~Instrumentasi latency DB~~ — ✅ `slowQueryTracer` (pgx) live; menunggu data traffic untuk evaluasi pooler.
 5. Minor: validasi min-length username. (Kontrak `qty` sudah diputuskan: opsional, harus `>0` dan `== len(passengers)` bila dikirim.)
