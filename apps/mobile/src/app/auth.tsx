@@ -18,7 +18,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import MaskedViewRaw from '@react-native-masked-view/masked-view';
 import { TextInput as PaperTextInput } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthService } from '../services/auth.service';
 import { PENDING_PROFILE_KEY, useAuth } from '../lib/auth';
@@ -152,11 +152,15 @@ export default function AuthScreen() {
     };
   }, []);
 
+  // Hanya redirect ke home kalau screen auth sedang fokus — screen ini
+  // tetap mounted di bawah forgot-password/verify-otp, jadi tanpa guard
+  // session recovery OTP akan membajak navigasi ke dashboard.
+  const isFocused = useIsFocused();
   useEffect(() => {
-    if (ready && session && !submittingRef.current) {
+    if (ready && session && isFocused && !submittingRef.current) {
       router.replace('/');
     }
-  }, [ready, session]);
+  }, [ready, session, isFocused]);
 
   const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
