@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -30,19 +31,26 @@ type PayResult struct {
 }
 
 type PaymentService struct {
-	db         *pgxpool.Pool
-	bookings   *repository.BookingRepository
-	payments   *repository.PaymentRepository
-	profiles   *repository.ProfileRepository
-	bookingSvc *BookingService
-	adjustSvc  *AdjustmentService // settle charge selisih adjustment
-	gw         gateway.Gateway              // nil = mode mock/legacy (langsung paid)
+	db           *pgxpool.Pool
+	bookings     *repository.BookingRepository
+	payments     *repository.PaymentRepository
+	profiles     *repository.ProfileRepository
+	bookingSvc   *BookingService
+	adjustSvc    *AdjustmentService           // settle charge selisih adjustment
+	gw           gateway.Gateway              // nil = mode mock/legacy (langsung paid)
 	verifier     gateway.NotificationVerifier // nil = webhook nonaktif
 	statusAPI    gateway.StatusVerifier       // verifikasi via Get Status API (Core)
-	snapVerifier gateway.SnapVerifier          // verifikasi via Snap Status API
+	snapVerifier gateway.SnapVerifier         // verifikasi via Snap Status API
 	refunder     gateway.Refunder             // nil = refund manual only
 	notifier     *NotificationService         // nil = notif nonaktif
+
+	checkMu   sync.Mutex
+	lastCheck map[string]time.Time // throttle check-payment per booking
 }
+
+// checkPaymentMinInterval — app mem-poll check-payment tiap 5dtk per user;
+// throttle ini mencegah banjir call ke Snap Status API Midtrans.
+const checkPaymentMinInterval = 8 * time.Second
 
 // SetNotifier memasang notification service (opsional).
 func (s *PaymentService) SetNotifier(n *NotificationService) { s.notifier = n }
@@ -77,7 +85,7 @@ func NewPaymentService(
 	return &PaymentService{
 		db: db, bookings: bookings, payments: payments, profiles: profiles,
 		bookingSvc: bookingSvc, adjustSvc: adjustSvc, gw: gw, verifier: verifier, statusAPI: statusAPI,
-		snapVerifier: snapVerifier, refunder: refunder,
+		snapVerifier: snapVerifier, refunder: refunder, lastCheck: map[string]time.Time{},
 	}
 }
 
@@ -547,6 +555,23 @@ func (s *PaymentService) CheckBookingPayment(ctx context.Context, userID, bookin
 	if err != nil || txRow == nil || txRow.PaymentURL == nil {
 		return b, err
 	}
+	// Throttle: app poll tiap 5dtk — jangan pukul Snap Status API lebih
+	// sering dari interval minimum per booking.
+	s.checkMu.Lock()
+	if last, ok := s.lastCheck[bookingID]; ok && time.Since(last) < checkPaymentMinInterval {
+		s.checkMu.Unlock()
+		return b, nil
+	}
+	s.lastCheck[bookingID] = time.Now()
+	// Housekeeping kecil: map tidak boleh tumbuh tanpa batas.
+	if len(s.lastCheck) > 1000 {
+		for k, t := range s.lastCheck {
+			if time.Since(t) > 10*time.Minute {
+				delete(s.lastCheck, k)
+			}
+		}
+	}
+	s.checkMu.Unlock()
 	st, err := s.snapVerifier.GetSnapStatus(ctx, *txRow.PaymentURL)
 	if err != nil {
 		// Gateway tidak terjangkau / token expired — abaikan, kembalikan
