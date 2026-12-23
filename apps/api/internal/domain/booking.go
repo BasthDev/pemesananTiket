@@ -83,6 +83,10 @@ type PaymentTransaction struct {
 	PaymentURL      *string         `json:"payment_url"`
 	AdjustmentID    *string         `json:"adjustment_id,omitempty"` // charge selisih adjustment
 	RefundedAmount  int             `json:"refunded_amount"`
+	// RefundPendingAmount: nominal yang sedang diupayakan saat status
+	// 'refund_required' — retry wajib memakai nominal ini (bukan sisa
+	// refundable) supaya refund_key identik dengan percobaan awal.
+	RefundPendingAmount *int          `json:"refund_pending_amount,omitempty"`
 	GatewayResponse json.RawMessage `json:"gateway_response"`
 	PaidAt          *time.Time      `json:"paid_at"`
 	CreatedAt       time.Time       `json:"created_at"`

@@ -19,14 +19,14 @@ func NewPaymentRepository(db *pgxpool.Pool) *PaymentRepository {
 
 const payTxCols = `id, booking_id, user_id, order_id, method, channel_order_id,
 	gross_amount, fee_amount, status, payment_url, gateway_response,
-	adjustment_id, refunded_amount, paid_at, created_at, updated_at`
+	adjustment_id, refunded_amount, refund_pending_amount, paid_at, created_at, updated_at`
 
 func scanPayTx(row pgx.Row) (*domain.PaymentTransaction, error) {
 	var t domain.PaymentTransaction
 	err := row.Scan(&t.ID, &t.BookingID, &t.UserID, &t.OrderID, &t.Method,
 		&t.ChannelOrderID, &t.GrossAmount, &t.FeeAmount, &t.Status,
 		&t.PaymentURL, &t.GatewayResponse, &t.AdjustmentID, &t.RefundedAmount,
-		&t.PaidAt, &t.CreatedAt, &t.UpdatedAt)
+		&t.RefundPendingAmount, &t.PaidAt, &t.CreatedAt, &t.UpdatedAt)
 	return &t, err
 }
 
@@ -83,7 +83,7 @@ func (r *PaymentRepository) ListPaidByBooking(ctx context.Context, q DBTX, booki
 		if err := rows.Scan(&t.ID, &t.BookingID, &t.UserID, &t.OrderID, &t.Method,
 			&t.ChannelOrderID, &t.GrossAmount, &t.FeeAmount, &t.Status,
 			&t.PaymentURL, &t.GatewayResponse, &t.AdjustmentID, &t.RefundedAmount,
-			&t.PaidAt, &t.CreatedAt, &t.UpdatedAt); err != nil {
+			&t.RefundPendingAmount, &t.PaidAt, &t.CreatedAt, &t.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -185,7 +185,7 @@ func (r *PaymentRepository) ListRefundQueue(ctx context.Context, status string, 
 	rows, err := r.db.Query(ctx, `
 		SELECT t.id, t.booking_id, t.user_id, t.order_id, t.method, t.channel_order_id,
 			t.gross_amount, t.fee_amount, t.status, t.payment_url, t.gateway_response,
-			t.adjustment_id, t.refunded_amount, t.paid_at, t.created_at, t.updated_at,
+			t.adjustment_id, t.refunded_amount, t.refund_pending_amount, t.paid_at, t.created_at, t.updated_at,
 			COALESCE(b.code, '')
 		FROM public.payment_transactions t
 		LEFT JOIN public.bookings b ON b.id = t.booking_id
@@ -205,7 +205,7 @@ func (r *PaymentRepository) ListRefundQueue(ctx context.Context, status string, 
 		if err := rows.Scan(&t.ID, &t.BookingID, &t.UserID, &t.OrderID, &t.Method,
 			&t.ChannelOrderID, &t.GrossAmount, &t.FeeAmount, &t.Status,
 			&t.PaymentURL, &t.GatewayResponse, &t.AdjustmentID, &t.RefundedAmount,
-			&t.PaidAt, &t.CreatedAt, &t.UpdatedAt, &it.BookingCode); err != nil {
+			&t.RefundPendingAmount, &t.PaidAt, &t.CreatedAt, &t.UpdatedAt, &it.BookingCode); err != nil {
 			return nil, err
 		}
 		out = append(out, it)
@@ -213,13 +213,28 @@ func (r *PaymentRepository) ListRefundQueue(ctx context.Context, status string, 
 	return out, rows.Err()
 }
 
+// MarkRefundRequired menandai transaksi butuh refund manual DAN menyimpan
+// nominal yang sedang diupayakan — retry wajib memakai nominal ini agar
+// refund_key identik dengan percobaan awal (dedupe provider terjamin).
+func (r *PaymentRepository) MarkRefundRequired(ctx context.Context, q DBTX, id string, amount int) error {
+	_, err := q.Exec(ctx, `
+		UPDATE public.payment_transactions
+		SET status = 'refund_required', refund_pending_amount = $2, updated_at = NOW()
+		WHERE id = $1
+	`, id, amount)
+	return err
+}
+
 // MarkStatus transisi status transaksi (paid/failed/expired/refunded).
+// refund_pending_amount dibersihkan saat status keluar dari
+// 'refund_required' — intent refund sudah terselesaikan.
 func (r *PaymentRepository) MarkStatus(ctx context.Context, q DBTX, id, status string, channelOrderID *string) error {
 	_, err := q.Exec(ctx, `
 		UPDATE public.payment_transactions
 		SET status = $2,
 		    channel_order_id = COALESCE($3, channel_order_id),
 		    paid_at = CASE WHEN $2 = 'paid' THEN NOW() ELSE paid_at END,
+		    refund_pending_amount = CASE WHEN $2 = 'refund_required' THEN refund_pending_amount ELSE NULL END,
 		    updated_at = NOW()
 		WHERE id = $1
 	`, id, status, channelOrderID)

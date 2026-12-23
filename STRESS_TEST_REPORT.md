@@ -12,7 +12,7 @@
 
 - Password akun `basithachmed@gmail.com` **berubah saat test OTP forgot-password** (flow reset bekerja sempurna — justru itu yang dites). Password baru **tidak dicantumkan di dokumen ini** — silakan set password baru lewat flow Lupa Password di aplikasi.
 - ~~Deploy API~~ — ✅ selesai via SSH langsung (`root@<VPS-IP>` + key `~/.ssh/nyx_vps`); cloudflared tidak diperlukan. Retest produksi 39/39 PASS.
-- ~~Hardening SSH~~ — ✅ `PermitRootLogin` di VPS diubah `yes` → `prohibit-password` (root hanya via key; `PasswordAuthentication` tetap `yes` untuk user non-root, fail2ban sshd jail aktif).
+- ~~Hardening SSH~~ — ✅ VPS kini **key-only**: `PermitRootLogin prohibit-password` + `PasswordAuthentication no` (satu-satunya user bershell adalah root; key login terverifikasi tetap jalan). fail2ban sshd jail aktif.
 
 ---
 
@@ -32,8 +32,8 @@
 3. Admin create promotion tanpa `trip_types` → 500 → kini default `["oneway","roundtrip"]`
 4. **Double charge:** request `/pay` paralel pada booking sama membuat banyak `payment_transactions` → kini 1 transaksi (resume URL sama / 409 in-progress)
 5. `qty` di payload diabaikan diam-diam → kini 400 bila `qty` dikirim tidak positif / `!= len(passengers)` (field opsional; mobile tidak mengirimnya)
-7. **Refund yatim tak terlihat & tak bisa di-resolve:** tx `refund_required` tidak punya antrian/endpoint admin → kini `GET /admin/payments/refund-queue` + `POST .../retry-refund`
-8. **Refund retry tidak idempotent penuh:** `refund_key` timestamp → kini deterministik + respons duplikat disinkronkan ke DB (bukan refund_required selamanya)
+6. **`refund_key` Midtrans pakai timestamp → retry bisa double refund; respons duplikat tidak disinkronkan** → kini key deterministik `orderID-refunded_amount-amount` + `ErrRefundDuplicate` → DB disinkron sebagai sukses
+7. **Refund yatim tak terlihat & tak bisa di-resolve:** tx `refund_required` tidak punya antrian/endpoint admin → kini `GET /admin/payments/refund-queue` + `POST .../retry-refund` dengan nominal `refund_pending_amount` tersimpan (nominal retry = persis percobaan awal, over-refund mustahil)
 
 **Race condition yang diverifikasi aman di produksi:** oversell kursi (200 goroutine DB-level), double-cancel, 8x refund paralel (1 sukses), 10x redeem promo paralel `max_per_user=1` (1 sukses), **10x redeem poin paralel dengan saldo pas 1x (1 sukses, balance akhir 50 — tidak overspend)**, 6x pay paralel (1 `payment_transaction`).
 
@@ -158,7 +158,7 @@ Booking ditandai `paid` langsung di DB + row `payment_transactions` — **simula
 - Booking ditandai `refunded` + kursi dilepas + poin di-clawback **dalam satu transaksi DB**, baru kemudian gateway refund dipanggil per transaksi.
 - **Kegagalan gateway tidak disembunyikan:** tx yang gagal refund ditandai `refund_required` + adjustment jadi `refund_required` → antrian kerja manual admin, bukan ditandai sukses.
 - **Idempotency refund:** `refund_key` ke Midtrans deterministik — `orderID + "-r" + refunded_amount + "-" + amount`. `refunded_amount` hanya bertambah setelah refund sukses dan `amount` membedakan partial refund bernominal sama → retry memakai key sama → provider dedupe. **Respons duplikat dikenali eksplisit** (`ErrRefundDuplicate`, pola ketat `refund_key`+`already/duplicat`): artinya refund sudah tercatat di gateway → DB disinkronkan (`refunded_amount` + status), BUKAN dilempar ke `refund_required` selamanya. Error lain (mis. order belum paid) tetap → `refund_required`.
-- **Resolusi antrian refund:** `GET /admin/payments/refund-queue` (admin only, 403 untuk user biasa — terverifikasi) + `POST /admin/payments/{orderID}/retry-refund` — retry memakai formula key yang sama → dedupe aman. Catatan: amount retry = sisa refundable penuh tx; alokasi porsi partial lintas multi-tx tidak disimpan → admin wajib cek dashboard Midtrans sebelum retry (terdokumentasi di kode).
+- **Resolusi antrian refund:** `GET /admin/payments/refund-queue` (admin only, 403 untuk user biasa — terverifikasi) + `POST /admin/payments/{orderID}/retry-refund`. Nominal refund yang gagal disimpan di `payment_transactions.refund_pending_amount` saat pertama gagal → **retry mengeksekusi nominal EKSAC yang sama** → `refund_key` otomatis identik → dedupe provider terjamin, over-refund mustahil walau multi-tx/partial. Kolom dibersihkan otomatis saat status keluar dari `refund_required`.
 - **Celah yang tersisa (belum bisa diverifikasi penuh):** refund terhadap transaksi Snap yang benar-benar settle di sandbox Midtrans belum dites end-to-end (butuh pembayaran sandbox riil via Snap redirect). Ini masuk daftar sisa pekerjaan.
 
 ### P8 — Check-in/Scan Tiket ✅
@@ -221,7 +221,7 @@ Observasi: username 1 karakter diterima (tidak ada min-length server-side). Mino
 | 4 | **Double charge:** `/pay` paralel membuat banyak `payment_transactions` (6 request → 6 transaksi) | **High** — risiko charge ganda ke pelanggan | ✅ Fixed `e447890` — row-lock booking + resume pending charge; verified 6x paralel → 1 transaksi. **Live — verified produksi.** |
 | 5 | `qty` diabaikan diam-diam (`qty:3` + 1 pax → 201 `qty=1`) | **Low-Medium** — kontrak API menyesatkan, klien bisa salah kira tiket | ✅ Fixed `e447890`+`26089ac` → `*int`: `<=0`/mismatch 400, absen OK. **Live — verified produksi.** |
 | 6 | `refund_key` Midtrans pakai timestamp → retry bisa double refund; respons duplikat tidak disinkronkan ke DB | **High** — risiko refund ganda / refund_required selamanya | ✅ Fixed `26089ac`+lanjutan — key deterministik `orderID-refunded_amount-amount`; error duplikat → `ErrRefundDuplicate` → DB disinkron sebagai sukses. **Live.** |
-| 7 | Tx `refund_required` hanya bisa di-*lihat*, tidak bisa di-resolve via API | **Medium** — antrian read-only menunggu admin ingat | ✅ Fixed — `GET /admin/payments/refund-queue` + `POST /admin/payments/{orderID}/retry-refund` (key deterministik sama → dedupe aman). **Live.** |
+| 7 | Tx `refund_required` hanya bisa di-*lihat*, tidak bisa di-resolve via API; retry tanpa nominal tersimpan → risiko over-refund | **Medium** | ✅ Fixed — `refund_pending_amount` (migration 017) + `GET refund-queue` + `POST retry-refund` nominal eksak. **Live.** |
 | 8 | Username 1 karakter diterima | Info | 📋 Observasi — tidak diubah |
 | 9 | `stress_token.txt` JWT admin expired → diganti mint via `generate_link` | — | ✅ tooling handle otomatis |
 

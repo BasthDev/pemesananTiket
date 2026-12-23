@@ -252,12 +252,10 @@ func (s *PaymentService) ListRefundQueue(ctx context.Context) ([]repository.Refu
 }
 
 // RetryRefund memproses ulang satu transaksi 'refund_required' atas
-// perintah admin (setelah cek dashboard gateway). refund_key deterministik
-// yang sama dengan formula percobaan awal → bila refund sebenarnya sudah
-// masuk di gateway, provider menolak duplikat dan kita sinkronkan DB.
-// Catatan: amount retry = sisa refundable penuh tx ini; bila percobaan
-// awal adalah partial refund lintas multi-tx, alokasi porsi awal tidak
-// disimpan — admin wajib verifikasi dashboard Midtrans sebelum retry.
+// perintah admin. Amount = refund_pending_amount yang dicatat saat
+// percobaan awal gagal → nominal EKSAC sama, refund_key otomatis
+// identik → provider dedupe, mustahil over-refund. Fallback ke sisa
+// refundable hanya untuk data lama (sebelum kolom ada).
 func (s *PaymentService) RetryRefund(ctx context.Context, orderID string) (*domain.PaymentTransaction, error) {
 	txRow, err := s.payments.GetByOrderID(ctx, orderID)
 	if err != nil {
@@ -270,25 +268,30 @@ func (s *PaymentService) RetryRefund(ctx context.Context, orderID string) (*doma
 		return nil, ErrInvalidState
 	}
 	remaining := txRow.GrossAmount - txRow.RefundedAmount
-	if remaining <= 0 {
+	amount := remaining
+	if txRow.RefundPendingAmount != nil && *txRow.RefundPendingAmount > 0 &&
+		*txRow.RefundPendingAmount <= remaining {
+		amount = *txRow.RefundPendingAmount
+	}
+	if amount <= 0 {
 		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refunded", nil)
 		return txRow, nil
 	}
 	if s.refunder == nil {
 		return nil, ErrInvalidState
 	}
-	err = s.refunder.RefundTransaction(ctx, txRow.OrderID, remaining,
-		"retry refund manual admin", refundKey(txRow.OrderID, txRow.RefundedAmount, remaining))
+	err = s.refunder.RefundTransaction(ctx, txRow.OrderID, amount,
+		"retry refund manual admin", refundKey(txRow.OrderID, txRow.RefundedAmount, amount))
 	if err != nil && !errors.Is(err, gateway.ErrRefundDuplicate) {
 		return nil, fmt.Errorf("gateway refund: %w", err)
 	}
-	_ = s.payments.AddRefundedAmount(ctx, s.db, txRow.ID, remaining)
+	_ = s.payments.AddRefundedAmount(ctx, s.db, txRow.ID, amount)
 	newStatus := "paid"
-	if txRow.RefundedAmount+remaining >= txRow.GrossAmount {
+	if txRow.RefundedAmount+amount >= txRow.GrossAmount {
 		newStatus = "refunded"
 	}
 	_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, newStatus, nil)
-	txRow.RefundedAmount += remaining
+	txRow.RefundedAmount += amount
 	txRow.Status = newStatus
 	return txRow, nil
 }
@@ -458,7 +461,7 @@ func refundKey(orderID string, refundedAmount, amount int) string {
 func (s *PaymentService) tryRefund(ctx context.Context, txRow *domain.PaymentTransaction, reason string) {
 	if s.refunder == nil {
 		log.Printf("payment %s booking %s: refund REQUIRED (gateway tidak support refund API)", txRow.OrderID, txRow.BookingID)
-		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refund_required", nil)
+		_ = s.payments.MarkRefundRequired(ctx, s.db, txRow.ID, txRow.GrossAmount)
 		return
 	}
 	err := s.refunder.RefundTransaction(ctx, txRow.OrderID, txRow.GrossAmount, reason, refundKey(txRow.OrderID, txRow.RefundedAmount, txRow.GrossAmount))
@@ -470,7 +473,7 @@ func (s *PaymentService) tryRefund(ctx context.Context, txRow *domain.PaymentTra
 		log.Printf("payment %s booking %s: refund_key duplikat — gateway sudah refund, sinkron DB", txRow.OrderID, txRow.BookingID)
 	default:
 		log.Printf("payment %s booking %s: auto-refund GAGAL (%v) — REFUND REQUIRED manual", txRow.OrderID, txRow.BookingID, err)
-		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refund_required", nil)
+		_ = s.payments.MarkRefundRequired(ctx, s.db, txRow.ID, txRow.GrossAmount)
 		return
 	}
 	log.Printf("payment %s booking %s: auto-refund SUKSES (%s)", txRow.OrderID, txRow.BookingID, reason)

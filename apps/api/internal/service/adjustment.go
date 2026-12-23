@@ -583,7 +583,7 @@ func (s *AdjustmentService) executeRefunds(ctx context.Context, adjID string, pa
 
 		if s.refunder == nil {
 			log.Printf("adjustment refund booking %s tx %s: gateway tidak support refund — REFUND REQUIRED", bookingID, t.OrderID)
-			_ = s.payments.MarkStatus(ctx, s.db, t.ID, "refund_required", nil)
+			_ = s.payments.MarkRefundRequired(ctx, s.db, t.ID, amount)
 			anyRequired = true
 			continue
 		}
@@ -595,7 +595,7 @@ func (s *AdjustmentService) executeRefunds(ctx context.Context, adjID string, pa
 			log.Printf("adjustment refund booking %s tx %s: refund_key duplikat — gateway sudah refund", bookingID, t.OrderID)
 		default:
 			log.Printf("adjustment refund booking %s tx %s: GAGAL (%v) — REFUND REQUIRED", bookingID, t.OrderID, err)
-			_ = s.payments.MarkStatus(ctx, s.db, t.ID, "refund_required", nil)
+			_ = s.payments.MarkRefundRequired(ctx, s.db, t.ID, amount)
 			anyRequired = true
 			continue
 		}
@@ -889,6 +889,7 @@ func (s *AdjustmentService) refundDifference(ctx context.Context, userID, bookin
 		remaining -= portion
 		if s.refunder == nil {
 			log.Printf("refundDifference booking %s tx %s: REFUND REQUIRED (%d)", bookingID, t.OrderID, portion)
+			_ = s.payments.MarkRefundRequired(ctx, s.db, t.ID, portion)
 			continue
 		}
 		err := s.refunder.RefundTransaction(ctx, t.OrderID, portion, "selisih perubahan tiket", refundKey(t.OrderID, t.RefundedAmount, portion))
@@ -898,7 +899,7 @@ func (s *AdjustmentService) refundDifference(ctx context.Context, userID, bookin
 			log.Printf("refundDifference booking %s tx %s: refund_key duplikat — gateway sudah refund", bookingID, t.OrderID)
 		default:
 			log.Printf("refundDifference booking %s tx %s: GAGAL (%v) — REFUND REQUIRED", bookingID, t.OrderID, err)
-			_ = s.payments.MarkStatus(ctx, s.db, t.ID, "refund_required", nil)
+			_ = s.payments.MarkRefundRequired(ctx, s.db, t.ID, portion)
 			continue
 		}
 		_ = s.payments.AddRefundedAmount(ctx, s.db, t.ID, portion)
@@ -1030,7 +1031,7 @@ func (s *AdjustmentService) SettleAdjustmentCharge(ctx context.Context, txRow *d
 func (s *AdjustmentService) tryRefundTx(ctx context.Context, txRow *domain.PaymentTransaction, reason string) {
 	if s.refunder == nil {
 		log.Printf("payment %s booking %s: refund REQUIRED (%s)", txRow.OrderID, txRow.BookingID, reason)
-		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refund_required", nil)
+		_ = s.payments.MarkRefundRequired(ctx, s.db, txRow.ID, txRow.GrossAmount)
 		return
 	}
 	err := s.refunder.RefundTransaction(ctx, txRow.OrderID, txRow.GrossAmount, reason, refundKey(txRow.OrderID, txRow.RefundedAmount, txRow.GrossAmount))
@@ -1040,7 +1041,7 @@ func (s *AdjustmentService) tryRefundTx(ctx context.Context, txRow *domain.Payme
 		log.Printf("payment %s booking %s: refund_key duplikat — gateway sudah refund, sinkron DB", txRow.OrderID, txRow.BookingID)
 	default:
 		log.Printf("payment %s booking %s: auto-refund GAGAL (%v) — REFUND REQUIRED", txRow.OrderID, txRow.BookingID, err)
-		_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refund_required", nil)
+		_ = s.payments.MarkRefundRequired(ctx, s.db, txRow.ID, txRow.GrossAmount)
 		return
 	}
 	_ = s.payments.AddRefundedAmount(ctx, s.db, txRow.ID, txRow.GrossAmount)
