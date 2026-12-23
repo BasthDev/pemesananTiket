@@ -45,7 +45,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		errors.Is(err, service.ErrVoucherClassLock):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, service.ErrInvalidState),
-		errors.Is(err, service.ErrAdjustmentOpen):
+		errors.Is(err, service.ErrAdjustmentOpen),
+		errors.Is(err, service.ErrPaymentInProgress):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		// Path param non-UUID (misroute / injection attempt) — postgres

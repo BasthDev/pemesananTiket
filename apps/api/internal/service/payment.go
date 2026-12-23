@@ -158,6 +158,28 @@ func (s *PaymentService) CreateCharge(ctx context.Context, userID, customerEmail
 	).Scan(&lockedID); err != nil {
 		return nil, err
 	}
+	// Re-check pending DI DALAM row-lock: request paralel yang lolos
+	// fast-path di atas terserialisasi di sini. Pending dengan Snap URL
+	// → resume URL yang sama; pending tanpa URL yang masih fresh → charge
+	// sedang dibuat gateway → tolak supaya tidak ada double charge.
+	pend, perr := s.payments.GetLatestPendingByBookingTx(ctx, tx, b.ID)
+	if perr != nil {
+		return nil, perr
+	}
+	if pend != nil {
+		if pend.PaymentURL != nil && *pend.PaymentURL != "" {
+			return &PayResult{
+				Mode:        "redirect",
+				RedirectURL: *pend.PaymentURL,
+				OrderID:     pend.OrderID,
+				PaymentID:   pend.ID,
+				ExpiresAt:   &b.PaymentExpiresAt,
+			}, nil
+		}
+		if time.Since(pend.CreatedAt) < 2*time.Minute {
+			return nil, ErrPaymentInProgress
+		}
+	}
 	if err := s.payments.ExpirePendingByBooking(ctx, tx, b.ID); err != nil {
 		return nil, err
 	}

@@ -27,6 +27,7 @@ var (
 	ErrPromoSoldOut       = errors.New("kuota voucher promo ini sudah habis")
 	ErrPromoUserLimit     = errors.New("batas redeem promo ini untuk akunmu sudah tercapai")
 	ErrInvalidInput       = errors.New("input tidak valid")
+	ErrPaymentInProgress  = errors.New("pembayaran sedang diproses, coba lagi sebentar")
 )
 
 var validClasses = map[string]bool{

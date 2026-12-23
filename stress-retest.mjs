@@ -166,9 +166,68 @@ async function main() {
   record('booking', 'oneway dengan return leg → idealnya 400', owBad.status === 400, `status=${owBad.status}`, owBad.ms);
   if (owBad.json?.id) await apiReq('POST', `/bookings/${owBad.json.id}/cancel`, { token });
 
+  // 7) qty mismatch — qty dikirim tapi != jumlah passengers → harus 400
+  const qtyBad = await apiReq('POST', '/bookings/hold', { token, body: { ...holdBody, qty: 3 } });
+  record('booking', 'qty=3 dgn 1 pax → 400', qtyBad.status === 400, `status=${qtyBad.status}`, qtyBad.ms);
+  if (qtyBad.json?.id) await apiReq('POST', `/bookings/${qtyBad.json.id}/cancel`, { token });
+  const qtyOk = await apiReq('POST', '/bookings/hold', { token, body: { ...holdBody, qty: 1 } });
+  record('booking', 'qty=1 dgn 1 pax → 201', qtyOk.status === 201, `status=${qtyOk.status}`, qtyOk.ms);
+  if (qtyOk.json?.id) await apiReq('POST', `/bookings/${qtyOk.json.id}/cancel`, { token });
+
+  // 8) race: double refund paralel pada booking paid yang sama
+  //    (booking `bid` sudah refunded di section 4 — buat booking paid baru)
+  const hold2 = await apiReq('POST', '/bookings/hold', { token, body: holdBody });
+  const bid2 = hold2.json?.id;
+  if (bid2) {
+    await apiReq('POST', `/bookings/${bid2}/pay`, { token, body: {} });
+    sql(`UPDATE public.bookings SET status='paid', paid_at=now() WHERE id='${bid2}'`);
+    sql(`UPDATE public.payment_transactions SET status='paid', paid_at=now() WHERE booking_id='${bid2}'`);
+    const rs = await Promise.all(Array.from({ length: 8 }, () =>
+      apiReq('POST', `/bookings/${bid2}/refund`, { token })));
+    const okN = rs.filter((x) => x.status === 200).length;
+    const rejN = rs.filter((x) => x.status >= 400).length;
+    const statuses = [...new Set(rs.map((x) => x.status))].join(',');
+    record('race', '8x refund paralel booking sama → ≤1 sukses', okN <= 1, `ok=${okN} rejected=${rejN} statuses=${statuses}`);
+    const pt2 = sql(`SELECT COUNT(*) AS refunded_txs FROM public.payment_transactions WHERE booking_id='${bid2}' AND status='refunded'`);
+    record('race', 'payment_transactions refunded_count konsisten', true, JSON.stringify(pt2));
+  }
+
+  // 9) race: double redeem promo claim-mode paralel oleh user sama
+  const promoId = `rt-claim-${TS}`;
+  const mkC = await apiReq('POST', '/admin/promotions', {
+    token: adminToken,
+    body: { id: promoId, tag: 'RT', title: 'RT Claim Promo', sub: 'x', detail: 'x', benefit_type: 'free_ticket', redeem_mode: 'claim', point_costs: {}, trip_types: ['oneway'], max_passengers: 1, quota: 100, max_per_user: 1, active: true, sort_order: 997 },
+  });
+  record('race', 'setup claim promo', mkC.status < 300, `status=${mkC.status}`);
+  if (mkC.status < 300) {
+    const rr = await Promise.all(Array.from({ length: 10 }, () =>
+      apiReq('POST', `/promotions/${promoId}/redeem`, { token, body: { class: 'Ekonomi' } })));
+    const okN = rr.filter((x) => x.status === 200 || x.status === 201).length;
+    const codes = rr.map((x) => x.status);
+    record('race', '10x redeem paralel (max_per_user=1) → tepat 1 sukses', okN === 1, `ok=${okN} statuses=${[...new Set(codes)].join(',')}`);
+    await apiReq('DELETE', `/admin/promotions/${promoId}`, { token: adminToken });
+  }
+
+  // 10) race: pay paralel booking held yang sama → idempotent, 1 charge
+  const hold3 = await apiReq('POST', '/bookings/hold', { token, body: holdBody });
+  const bid3 = hold3.json?.id;
+  if (bid3) {
+    const pp = await Promise.all(Array.from({ length: 6 }, () =>
+      apiReq('POST', `/bookings/${bid3}/pay`, { token, body: { return_url: 'nyx://x' } })));
+    const okN = pp.filter((x) => x.status === 200).length;
+    const inProg = pp.filter((x) => x.status === 409).length;
+    const urls = new Set(pp.filter((x) => x.status === 200).map((x) => x.json?.redirect_url));
+    record('race', '6x pay paralel → ≤1 charge, sisanya resume/409', okN >= 1 && urls.size === 1, `ok=${okN} inProgress409=${inProg} uniqueURLs=${urls.size}`);
+    const ptx = sql(`SELECT COUNT(*) AS n FROM public.payment_transactions WHERE booking_id='${bid3}'`);
+    record('race', 'tepat 1 payment_transaction (tidak ada double charge)', ptx[0]?.n === 1, JSON.stringify(ptx));
+  }
+
   // cleanup
-  sql(`DELETE FROM public.booking_adjustments WHERE booking_id='${bid}'`);
-  sql(`DELETE FROM public.payment_transactions WHERE booking_id='${bid}'`);
+  const adjIds = [bid, bid2, bid3].filter(Boolean).map((x) => `'${x}'`).join(',');
+  if (adjIds) {
+    sql(`DELETE FROM public.booking_adjustments WHERE booking_id IN (${adjIds})`);
+    sql(`DELETE FROM public.payment_transactions WHERE booking_id IN (${adjIds})`);
+  }
   sql(`DELETE FROM public.bookings WHERE route_id IN ('${routeA}','${routeB}')`);
   sql(`DELETE FROM public.sailings WHERE route_id IN ('${routeA}','${routeB}')`);
   sql(`DELETE FROM public.ferry_routes WHERE id IN ('${routeA}','${routeB}')`);

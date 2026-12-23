@@ -45,7 +45,13 @@ func (r *PaymentRepository) Create(ctx context.Context, q DBTX, t *domain.Paymen
 // booking. Dipakai untuk resume charge yang sudah dibuat — Snap URL yang
 // sama dibuka ulang tanpa membuat order_id baru (idempotent dari sisi user).
 func (r *PaymentRepository) GetLatestPendingByBooking(ctx context.Context, bookingID string) (*domain.PaymentTransaction, error) {
-	t, err := scanPayTx(r.db.QueryRow(ctx, `
+	return r.GetLatestPendingByBookingTx(ctx, r.db, bookingID)
+}
+
+// GetLatestPendingByBookingTx sama seperti di atas tapi bisa dipakai di
+// dalam transaksi (row-lock booking menjamin check+insert atomik).
+func (r *PaymentRepository) GetLatestPendingByBookingTx(ctx context.Context, q DBTX, bookingID string) (*domain.PaymentTransaction, error) {
+	t, err := scanPayTx(q.QueryRow(ctx, `
 		SELECT `+payTxCols+` FROM public.payment_transactions
 		WHERE booking_id = $1 AND status = 'pending'
 		ORDER BY created_at DESC LIMIT 1
