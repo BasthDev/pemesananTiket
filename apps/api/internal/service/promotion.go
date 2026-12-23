@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -9,19 +10,50 @@ import (
 	"nyx-project/api/internal/repository"
 )
 
+// promoListTTL — cache server-side untuk /promotions (dibaca tiap buka
+// app). Stok bisa stale maks 30dtk; redeem tetap divalidasi atomik di DB.
+const promoListTTL = 30 * time.Second
+
 type PromotionService struct {
 	db     *pgxpool.Pool
 	repo   *repository.PromotionRepository
 	points *repository.PointsRepository
 	trips  *repository.TripRepository
+
+	mu       sync.RWMutex
+	active   []domain.Promotion
+	activeAt time.Time
 }
 
 func NewPromotionService(db *pgxpool.Pool, repo *repository.PromotionRepository, points *repository.PointsRepository, trips *repository.TripRepository) *PromotionService {
 	return &PromotionService{db: db, repo: repo, points: points, trips: trips}
 }
 
+// invalidatePromoList dipanggil setelah mutasi promo/redeem oleh user
+// agar list publik tidak menyajikan stok/kampanye basi.
+func (s *PromotionService) invalidatePromoList() {
+	s.mu.Lock()
+	s.active = nil
+	s.mu.Unlock()
+}
+
 func (s *PromotionService) ListActive(ctx context.Context) ([]domain.Promotion, error) {
-	return s.repo.ListActive(ctx)
+	s.mu.RLock()
+	if s.active != nil && time.Since(s.activeAt) < promoListTTL {
+		out := s.active
+		s.mu.RUnlock()
+		return out, nil
+	}
+	s.mu.RUnlock()
+
+	p, err := s.repo.ListActive(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.active, s.activeAt = p, time.Now()
+	s.mu.Unlock()
+	return p, nil
 }
 
 func (s *PromotionService) ListAll(ctx context.Context) ([]domain.Promotion, error) {
@@ -164,6 +196,7 @@ func (s *PromotionService) RedeemPromo(ctx context.Context, userID, promoID, cla
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	s.invalidatePromoList()
 	return red, nil
 }
 
@@ -231,6 +264,9 @@ func (s *PromotionService) CreatePromo(ctx context.Context, in *domain.PromoInpu
 	if isUniqueViolation(err) {
 		return nil, ErrInvalidInput
 	}
+	if err == nil {
+		s.invalidatePromoList()
+	}
 	return p, err
 }
 
@@ -245,6 +281,7 @@ func (s *PromotionService) UpdatePromo(ctx context.Context, in *domain.PromoInpu
 	if p == nil {
 		return nil, ErrNotFound
 	}
+	s.invalidatePromoList()
 	return p, nil
 }
 
@@ -256,6 +293,7 @@ func (s *PromotionService) DeletePromo(ctx context.Context, id string) error {
 	if !ok {
 		return ErrNotFound
 	}
+	s.invalidatePromoList()
 	return nil
 }
 

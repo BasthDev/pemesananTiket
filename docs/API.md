@@ -144,8 +144,10 @@ Kode status: `400` input tidak valid · `401` token tidak valid · `402` poin ti
 
 Hanya rute & jadwal `active = true` dan dalam `days_of_week` yang muncul.
 
-> **Performa:** response endpoint ini di-cache server-side maks **15 detik**
-> (invalidate instan saat admin create/update/delete rute atau jadwal).
+> **Performa:** endpoint list publik di-cache server-side — routes 15dtk,
+> promotions 30dtk, banners/ports/vessels 60dtk (invalidate instan saat
+> admin mutasi data terkait). Stok promo bisa stale ≤30dtk di list, tapi
+> redeem tetap divalidasi atomik di DB.
 > `available` bisa stale beberapa detik — hold booking tetap divalidasi
 > atomik di server, jadi tidak mungkin oversell.
 

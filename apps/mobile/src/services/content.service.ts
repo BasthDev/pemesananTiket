@@ -1,4 +1,5 @@
 import { apiRequest } from '../lib/apiClient';
+import { readPersisted, writePersisted } from '../lib/persistCache';
 
 export interface Banner {
   id: string;
@@ -36,14 +37,68 @@ export interface Vessel {
   active: boolean;
 }
 
+// Master data konten jarang berubah — cache memori + persist (SWR)
+// supaya layar langsung render tanpa menunggu jaringan.
+const MEM_TTL_MS = 5 * 60 * 1000;
+const PERSIST_TTL_MS = 30 * 60 * 1000;
+
+interface CacheEntry<T> {
+  ts: number;
+  data: T;
+}
+
+const memCache = new Map<string, CacheEntry<unknown>>();
+const inflight = new Map<string, Promise<unknown>>();
+
+async function cachedList<T>(
+  key: string,
+  persistKey: string,
+  fetcher: () => Promise<T[]>,
+): Promise<T[]> {
+  const mem = memCache.get(key) as CacheEntry<T[]> | undefined;
+  if (mem && Date.now() - mem.ts < MEM_TTL_MS) return mem.data;
+
+  const persisted = await readPersisted<T[]>(persistKey);
+  if (persisted && Date.now() - persisted.ts < PERSIST_TTL_MS) {
+    memCache.set(key, { ts: persisted.ts, data: persisted.data });
+    // SWR — tampilkan data lama, refresh diam-diam.
+    void fetcher()
+      .then((d) => {
+        memCache.set(key, { ts: Date.now(), data: d });
+        writePersisted(persistKey, d);
+      })
+      .catch(() => {});
+    return persisted.data;
+  }
+
+  const p = inflight.get(key) as Promise<T[]> | undefined;
+  if (p) return p;
+
+  const promise = fetcher()
+    .then((d) => {
+      memCache.set(key, { ts: Date.now(), data: d });
+      writePersisted(persistKey, d);
+      return d;
+    })
+    .finally(() => inflight.delete(key));
+  inflight.set(key, promise);
+  return promise;
+}
+
 export const ContentService = {
   getBanners(): Promise<Banner[]> {
-    return apiRequest<{ banners: Banner[] }>('/banners').then((r) => r.banners ?? []);
+    return cachedList<Banner>('banners', 'banners', () =>
+      apiRequest<{ banners: Banner[] }>('/banners').then((r) => r.banners ?? []),
+    );
   },
   getPorts(): Promise<Port[]> {
-    return apiRequest<{ ports: Port[] }>('/ports').then((r) => r.ports ?? []);
+    return cachedList<Port>('ports', 'ports', () =>
+      apiRequest<{ ports: Port[] }>('/ports').then((r) => r.ports ?? []),
+    );
   },
   getVessels(): Promise<Vessel[]> {
-    return apiRequest<{ vessels: Vessel[] }>('/vessels').then((r) => r.vessels ?? []);
+    return cachedList<Vessel>('vessels', 'vessels', () =>
+      apiRequest<{ vessels: Vessel[] }>('/vessels').then((r) => r.vessels ?? []),
+    );
   },
 };

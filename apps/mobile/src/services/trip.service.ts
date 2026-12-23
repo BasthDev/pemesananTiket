@@ -1,4 +1,5 @@
 import { apiRequest } from '../lib/apiClient';
+import { readPersisted, writePersisted } from '../lib/persistCache';
 
 export interface SailingSlot {
   id: string;
@@ -77,9 +78,18 @@ export async function getClasses(): Promise<string[]> {
   return classesCache.data;
 }
 
-const ROUTES_TTL_MS = 20 * 1000;
+const ROUTES_TTL_MS = 60 * 1000;
+// Data routes dipersist agar app restart langsung menampilkan jadwal
+// tanpa loading — background refresh tetap jalan (SWR).
+const ROUTES_PERSIST_KEY = 'routes';
+const ROUTES_PERSIST_TTL_MS = 10 * 60 * 1000;
 let routesCache: { ts: number; data: FerryRoute[] } | null = null;
 let routesInflight: Promise<FerryRoute[]> | null = null;
+
+function storeRoutes(data: FerryRoute[]) {
+  routesCache = { ts: Date.now(), data };
+  writePersisted(ROUTES_PERSIST_KEY, data);
+}
 
 async function fetchRoutes(): Promise<FerryRoute[]> {
   const res = await apiRequest<{ routes: FerryRouteAPI[] }>('/trips/routes');
@@ -103,6 +113,20 @@ async function fetchRoutes(): Promise<FerryRoute[]> {
   }));
 }
 
+async function loadRoutes(): Promise<FerryRoute[]> {
+  const persisted = await readPersisted<FerryRoute[]>(ROUTES_PERSIST_KEY);
+  if (persisted && Date.now() - persisted.ts < ROUTES_PERSIST_TTL_MS) {
+    routesCache = { ts: persisted.ts, data: persisted.data };
+    // SWR: tampilkan data tersimpan, refresh diam-diam untuk request
+    // berikutnya — user tidak menunggu jaringan untuk lihat jadwal.
+    void fetchRoutes().then(storeRoutes).catch(() => {});
+    return persisted.data;
+  }
+  const data = await fetchRoutes();
+  storeRoutes(data);
+  return data;
+}
+
 export const TripService = {
   invalidate() {
     routesCache = null;
@@ -114,14 +138,15 @@ export const TripService = {
       return Promise.resolve(routesCache.data);
     }
     if (!routesInflight) {
-      routesInflight = fetchRoutes()
-        .then((data) => {
-          routesCache = { ts: Date.now(), data };
-          return data;
-        })
-        .finally(() => {
-          routesInflight = null;
-        });
+      routesInflight = (force
+        ? fetchRoutes().then((d) => {
+            storeRoutes(d);
+            return d;
+          })
+        : loadRoutes()
+      ).finally(() => {
+        routesInflight = null;
+      });
     }
     return routesInflight;
   },

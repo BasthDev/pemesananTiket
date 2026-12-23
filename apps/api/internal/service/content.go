@@ -3,19 +3,39 @@ package service
 import (
 	"context"
 	"strings"
+	"sync"
 	"time"
 
 	"nyx-project/api/internal/domain"
 	"nyx-project/api/internal/repository"
 )
 
+// contentCacheTTL — cache server-side untuk list publik (jarang berubah,
+// dibaca tiap buka app). Mutasi admin langsung meng-invalidate.
+const contentCacheTTL = 60 * time.Second
+
 // ContentService — master data banners, ports, vessels.
 type ContentService struct {
 	repo *repository.ContentRepository
+
+	mu        sync.RWMutex
+	banners   []domain.Banner
+	bannersAt time.Time
+	ports     []domain.Port
+	portsAt   time.Time
+	vessels   []domain.Vessel
+	vesselsAt time.Time
 }
 
 func NewContentService(repo *repository.ContentRepository) *ContentService {
 	return &ContentService{repo: repo}
+}
+
+// invalidate dipanggil setelah mutasi admin agar cache publik langsung fresh.
+func (s *ContentService) invalidate() {
+	s.mu.Lock()
+	s.banners, s.ports, s.vessels = nil, nil, nil
+	s.mu.Unlock()
 }
 
 // ---------- Banners ----------
@@ -25,7 +45,22 @@ var validLinkTypes = map[string]bool{
 }
 
 func (s *ContentService) ListBanners(ctx context.Context) ([]domain.Banner, error) {
-	return s.repo.ListActiveBanners(ctx, time.Now())
+	s.mu.RLock()
+	if s.banners != nil && time.Since(s.bannersAt) < contentCacheTTL {
+		out := s.banners
+		s.mu.RUnlock()
+		return out, nil
+	}
+	s.mu.RUnlock()
+
+	b, err := s.repo.ListActiveBanners(ctx, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.banners, s.bannersAt = b, time.Now()
+	s.mu.Unlock()
+	return b, nil
 }
 
 func (s *ContentService) AdminListBanners(ctx context.Context) ([]domain.Banner, error) {
@@ -90,6 +125,7 @@ func (s *ContentService) SaveBanner(ctx context.Context, in *domain.BannerInput)
 	if err := s.repo.UpsertBanner(ctx, b); err != nil {
 		return nil, err
 	}
+	s.invalidate()
 	return b, nil
 }
 
@@ -101,13 +137,29 @@ func (s *ContentService) DeleteBanner(ctx context.Context, id string) error {
 	if !ok {
 		return ErrNotFound
 	}
+	s.invalidate()
 	return nil
 }
 
 // ---------- Ports ----------
 
 func (s *ContentService) ListPorts(ctx context.Context) ([]domain.Port, error) {
-	return s.repo.ListPorts(ctx, true)
+	s.mu.RLock()
+	if s.ports != nil && time.Since(s.portsAt) < contentCacheTTL {
+		out := s.ports
+		s.mu.RUnlock()
+		return out, nil
+	}
+	s.mu.RUnlock()
+
+	p, err := s.repo.ListPorts(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.ports, s.portsAt = p, time.Now()
+	s.mu.Unlock()
+	return p, nil
 }
 
 func (s *ContentService) AdminListPorts(ctx context.Context) ([]domain.Port, error) {
@@ -130,6 +182,7 @@ func (s *ContentService) SavePort(ctx context.Context, in *domain.PortInput) (*d
 	if err := s.repo.UpsertPort(ctx, p); err != nil {
 		return nil, err
 	}
+	s.invalidate()
 	return p, nil
 }
 
@@ -141,6 +194,7 @@ func (s *ContentService) DeletePort(ctx context.Context, id string) error {
 	if !ok {
 		return ErrNotFound
 	}
+	s.invalidate()
 	return nil
 }
 
@@ -151,7 +205,22 @@ var validVesselTypes = map[string]bool{
 }
 
 func (s *ContentService) ListVessels(ctx context.Context) ([]domain.Vessel, error) {
-	return s.repo.ListVessels(ctx, true)
+	s.mu.RLock()
+	if s.vessels != nil && time.Since(s.vesselsAt) < contentCacheTTL {
+		out := s.vessels
+		s.mu.RUnlock()
+		return out, nil
+	}
+	s.mu.RUnlock()
+
+	v, err := s.repo.ListVessels(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.vessels, s.vesselsAt = v, time.Now()
+	s.mu.Unlock()
+	return v, nil
 }
 
 func (s *ContentService) AdminListVessels(ctx context.Context) ([]domain.Vessel, error) {
@@ -191,6 +260,7 @@ func (s *ContentService) SaveVessel(ctx context.Context, in *domain.VesselInput)
 	if err := s.repo.UpsertVessel(ctx, v); err != nil {
 		return nil, err
 	}
+	s.invalidate()
 	return v, nil
 }
 
@@ -202,5 +272,6 @@ func (s *ContentService) DeleteVessel(ctx context.Context, id string) error {
 	if !ok {
 		return ErrNotFound
 	}
+	s.invalidate()
 	return nil
 }

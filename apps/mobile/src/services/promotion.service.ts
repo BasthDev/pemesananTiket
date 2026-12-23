@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
 import { apiRequest } from '../lib/apiClient';
+import { readPersisted, removePersisted, writePersisted } from '../lib/persistCache';
 import type { ImageSourcePropType } from 'react-native';
 
 export interface Promo {
@@ -72,11 +73,14 @@ interface ApiPromo {
 }
 
 const LIST_TTL_MS = 5 * 60 * 1000;
+const LIST_PERSIST_KEY = 'promos';
+const LIST_PERSIST_TTL_MS = 30 * 60 * 1000;
 let listCache: { ts: number; data: Promo[] } | null = null;
 let listInflight: Promise<Promo[]> | null = null;
 
 export function invalidatePromoCache() {
   listCache = null;
+  removePersisted(LIST_PERSIST_KEY);
 }
 
 async function fetchPromos(): Promise<Promo[]> {
@@ -110,20 +114,34 @@ async function fetchPromos(): Promise<Promo[]> {
   return promos;
 }
 
+async function loadPromos(): Promise<Promo[]> {
+  const persisted = await readPersisted<Promo[]>(LIST_PERSIST_KEY);
+  if (persisted && Date.now() - persisted.ts < LIST_PERSIST_TTL_MS) {
+    listCache = { ts: persisted.ts, data: persisted.data };
+    // SWR — data lama tampil instan, refresh diam-diam.
+    void fetchPromos()
+      .then((d) => {
+        listCache = { ts: Date.now(), data: d };
+        writePersisted(LIST_PERSIST_KEY, d);
+      })
+      .catch(() => {});
+    return persisted.data;
+  }
+  const data = await fetchPromos();
+  listCache = { ts: Date.now(), data };
+  writePersisted(LIST_PERSIST_KEY, data);
+  return data;
+}
+
 export const PromotionService = {
-  async list(): Promise<Promo[]> {
+  list(): Promise<Promo[]> {
     if (listCache && Date.now() - listCache.ts < LIST_TTL_MS) {
-      return listCache.data;
+      return Promise.resolve(listCache.data);
     }
     if (!listInflight) {
-      listInflight = fetchPromos()
-        .then((data) => {
-          listCache = { ts: Date.now(), data };
-          return data;
-        })
-        .finally(() => {
-          listInflight = null;
-        });
+      listInflight = loadPromos().finally(() => {
+        listInflight = null;
+      });
     }
     return listInflight;
   },
@@ -135,11 +153,16 @@ export const PromotionService = {
     return all.find((p) => p.id === id) ?? null;
   },
 
-  redeem: (promoId: string, cabinClass: string) =>
-    apiRequest<PromoRedemption>(`/promotions/${promoId}/redeem`, {
+  redeem: async (promoId: string, cabinClass: string) => {
+    const r = await apiRequest<PromoRedemption>(`/promotions/${promoId}/redeem`, {
       method: 'POST',
       body: JSON.stringify({ class: cabinClass }),
-    }),
+    });
+    // Stok promo berubah — buang cache list agar UI menampilkan sisa
+    // kuota terbaru.
+    invalidatePromoCache();
+    return r;
+  },
 
   myRedemptions: () =>
     apiRequest<{ redemptions: PromoRedemption[] }>('/redemptions/me'),
