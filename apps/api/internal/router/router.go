@@ -39,7 +39,7 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 
 	bookingRepo := repository.NewBookingRepository(db)
 	adjustmentRepo := repository.NewAdjustmentRepository(db)
-	bookingSvc := service.NewBookingService(db, bookingRepo, tripRepo, promoRepo, pointsRepo, adjustmentRepo, profRepo)
+	bookingSvc := service.NewBookingService(db, bookingRepo, tripRepo, promoRepo, pointsRepo, adjustmentRepo)
 	bookingHandler := handler.NewBookingHandler(bookingSvc)
 	checkinHandler := handler.NewCheckinHandler(bookingSvc)
 
