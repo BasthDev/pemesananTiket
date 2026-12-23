@@ -54,7 +54,7 @@ interface LegContentProps {
 }
 
 function LegRow(props: LegContentProps) {
-  const { isLast, label } = props;
+  const { isLast } = props;
   return (
     <View style={styles.legRow}>
       <View style={styles.legRail}>

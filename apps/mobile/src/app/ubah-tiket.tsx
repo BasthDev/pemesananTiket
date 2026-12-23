@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { WebView } from 'react-native-webview';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
@@ -71,6 +73,10 @@ export default function UbahTiketScreen() {
   // Adjustment yang masih menunggu pembayaran selisih.
   const [pendingAdj, setPendingAdj] = useState<BookingAdjustment | null>(null);
 
+  // Snap dibuka di WebView in-app (sama seperti halaman pembayaran utama).
+  const [snapUrl, setSnapUrl] = useState<string | null>(null);
+  const [snapReturnUrl, setSnapReturnUrl] = useState('');
+
   const titles: Record<Mode, string> = {
     refund: 'Refund Tiket',
     jadwal: 'Ubah Jadwal',
@@ -133,11 +139,37 @@ export default function UbahTiketScreen() {
     .map((sid) => allSchedules.find((s) => s.id === sid))
     .filter((s): s is SailingSlot => s != null);
 
+  const pollAdjustment = async (adjId: string, successTitle: string) => {
+    // Polling sampai webhook Midtrans settle adjustment (maks ~20 dtk).
+    for (let i = 0; i < 14; i++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const list = await AdjustmentService.listByBooking(id!).catch(() => null);
+      const done = list?.adjustments.find((a) => a.id === adjId);
+      if (done && (done.status === 'completed' || done.status === 'failed' || done.status === 'refund_required')) {
+        setSnapUrl(null);
+        setActing(false);
+        if (done.status === 'completed') {
+          showPopup({ type: 'success', title: successTitle, message: 'Perubahan tiket berhasil.' });
+        } else {
+          showPopup({ type: 'error', title: 'Perubahan gagal', message: 'Selisih tidak dapat diproses — dana sudah dikembalikan otomatis.' });
+        }
+        router.back();
+        return;
+      }
+    }
+    setSnapUrl(null);
+    setActing(false);
+    showPopup({ type: 'info', title: 'Menunggu konfirmasi', message: 'Perubahan sedang diproses. Cek detail tiket beberapa saat lagi.' });
+    router.back();
+  };
+
   const handleResult = async (res: AdjustmentResult, successTitle: string) => {
     if (res.mode === 'redirect' && res.redirect_url) {
-      // Buka halaman pembayaran gateway; user kembali via return_url.
+      // Buka Snap DI DALAM app (WebView), sama seperti halaman pembayaran.
+      setSnapReturnUrl(Linking.createURL('/payment/done'));
+      setSnapUrl(res.redirect_url);
       setActing(false);
-      await Linking.openURL(res.redirect_url);
+      void pollAdjustment(res.adjustment.id, successTitle);
       return;
     }
     if (res.mode === 'test' && res.order_id) {
@@ -588,6 +620,47 @@ export default function UbahTiketScreen() {
         }}
         onClose={() => setSchedPicker(null)}
       />
+
+      <Modal
+        visible={!!snapUrl}
+        animationType="slide"
+        onRequestClose={() => setSnapUrl(null)}
+      >
+        <View style={styles.webviewWrap}>
+          <View style={styles.webviewHeader}>
+            <Pressable
+              onPress={() => setSnapUrl(null)}
+              style={styles.webviewClose}
+              hitSlop={8}
+            >
+              <Ionicons name="close" size={22} color={Colors.darkNavy} />
+            </Pressable>
+            <Text style={styles.webviewTitle}>Pembayaran</Text>
+            <View style={styles.webviewClose} />
+          </View>
+          {snapUrl ? (
+            <WebView
+              source={{ uri: snapUrl }}
+              style={styles.webview}
+              domStorageEnabled
+              javaScriptEnabled
+              originWhitelist={['http://*', 'https://*']}
+              onShouldStartLoadWithRequest={(req) => {
+                const url = req.url;
+                if (/^(about:|data:|blob:)/i.test(url)) return true;
+                if (snapReturnUrl && url.startsWith(snapReturnUrl)) {
+                  setSnapUrl(null);
+                  return false;
+                }
+                if (!/^https?:\/\//i.test(url)) {
+                  return false;
+                }
+                return true;
+              }}
+            />
+          ) : null}
+        </View>
+      </Modal>
     </LinearGradient>
   );
 }
@@ -749,5 +822,34 @@ const styles = StyleSheet.create({
     color: Colors.surfaceWhite,
     fontSize: FontSize.md,
     fontWeight: FontWeight.semibold,
+  },
+  webviewWrap: {
+    flex: 1,
+    backgroundColor: Colors.backgroundLight,
+  },
+  webviewHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.md,
+    paddingTop: 52,
+    paddingBottom: Spacing.sm,
+    backgroundColor: Colors.surfaceWhite,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.borderLight,
+  },
+  webviewTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.semibold,
+    color: Colors.darkNavy,
+  },
+  webviewClose: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  webview: {
+    flex: 1,
   },
 });
