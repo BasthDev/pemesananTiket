@@ -4,14 +4,14 @@
 **Target:** API produksi NYX + Supabase Auth + PostgreSQL (Supabase pooler). Domain & project ref sengaja tidak dicantumkan — dokumen ini memuat peta bug, jangan disebar di luar tim.
 **Metode:** 3 lapis — (1) DB-level concurrency test (`cmd/stresstest`, 5 skenario, service layer langsung), (2) HTTP stress test otomatis (`stress-test.mjs`, 100+ assertion), (3) retest terfokus (`stress-retest.mjs`, termasuk race condition) + OTP interaktif end-to-end.
 
-> **Status deploy:** semua fix di laporan ini **baru terverifikasi di server lokal** (commit `a69f63a`, `e447890`). Produksi masih menjalankan binary lama — deploy API masih blocked. Anggap semua bug di bawah **masih live di produksi** sampai retest ke produksi dilakukan pasca-deploy.
+> **Status deploy:** ✅ **SUDAH LIVE.** Fix di-deploy ke produksi 23 Des 2026 (SSH langsung via IP + key `nyx_vps` — jalur cloudflared tidak dipakai) dan `stress-retest.mjs` dijalankan ulang ke produksi: **30/30 PASS**. Semua bug di bawah **sudah tertutup di live**.
 
 ---
 
 ## ⚠️ Aksi yang perlu dilakukan manual
 
 - Password akun `basithachmed@gmail.com` **berubah saat test OTP forgot-password** (flow reset bekerja sempurna — justru itu yang dites). Password baru **tidak dicantumkan di dokumen ini** — silakan set password baru lewat flow Lupa Password di aplikasi.
-- Setelah deploy API, jalankan ulang `node stress-retest.mjs` ke URL produksi untuk konfirmasi bug #1–#5 tertutup di live.
+- ~~Deploy API~~ — ✅ selesai via SSH langsung (`root@<VPS-IP>` + key `~/.ssh/nyx_vps`); cloudflared tidak diperlukan. Retest produksi 30/30 PASS.
 
 ---
 
@@ -22,9 +22,10 @@
 | DB stress test (service layer) | 5 skenario concurrency | **5/5 PASS** |
 | HTTP API + Auth stress test | ~105 assertion | **100 PASS, 5 FAIL** |
 | Retest setelah fix (lokal, binary terbaru) | 30 assertion | **30/30 PASS** |
+| **Retest ke produksi pasca-deploy** | 30 assertion | **30/30 PASS** |
 | OTP forgot-password interaktif | verify → update → login → refresh | **4/4 PASS** |
 
-**5 bug/masalah ditemukan, semua sudah di-fix di kode & diverifikasi lokal** (belum live):
+**5 bug/masalah ditemukan, semua sudah di-fix, di-deploy, dan diverifikasi di produksi:**
 1. Path ID non-UUID → HTTP 500 + bocor SQLSTATE mentah → kini 400
 2. `trip_type=roundtrip` tanpa kaki pulang bisa dibuat → kini 400
 3. Admin create promotion tanpa `trip_types` → 500 → kini default `["oneway","roundtrip"]`
@@ -207,11 +208,11 @@ Observasi: username 1 karakter diterima (tidak ada min-length server-side). Mino
 
 | # | Bug | Severity | Status |
 |---|---|---|---|
-| 1 | Path ID non-UUID → HTTP 500 + SQLSTATE `22P02` bocor (5+ endpoint) | **Medium** — info leak + salah status code | ✅ Fixed `a69f63a` → 400 `"id tidak valid"`. Verified lokal. **Belum live.** |
-| 2 | `trip_type=roundtrip` tanpa return leg → booking dibuat | **Medium** — data inkonsisten | ✅ Fixed `a69f63a` → 400. Verified lokal. **Belum live.** |
-| 3 | Admin `POST /admin/promotions` tanpa `trip_types` → 500 | **Low-Medium** | ✅ Fixed `a69f63a` → default trip types. Verified lokal. **Belum live.** |
-| 4 | **Double charge:** `/pay` paralel membuat banyak `payment_transactions` (6 request → 6 transaksi) | **High** — risiko charge ganda ke pelanggan | ✅ Fixed `e447890` — row-lock booking + resume pending charge; verified 6x paralel → 1 transaksi. **Belum live.** |
-| 5 | `qty` diabaikan diam-diam (`qty:3` + 1 pax → 201 `qty=1`) | **Low-Medium** — kontrak API menyesatkan, klien bisa salah kira tiket | ✅ Fixed `e447890` → 400 bila mismatch. Verified lokal. **Belum live.** |
+| 1 | Path ID non-UUID → HTTP 500 + SQLSTATE `22P02` bocor (5+ endpoint) | **Medium** — info leak + salah status code | ✅ Fixed `a69f63a` → 400 `"id tidak valid"`. **Live — verified produksi.** |
+| 2 | `trip_type=roundtrip` tanpa return leg → booking dibuat | **Medium** — data inkonsisten | ✅ Fixed `a69f63a` → 400. **Live — verified produksi.** |
+| 3 | Admin `POST /admin/promotions` tanpa `trip_types` → 500 | **Low-Medium** | ✅ Fixed `a69f63a` → default trip types. **Live — verified produksi.** |
+| 4 | **Double charge:** `/pay` paralel membuat banyak `payment_transactions` (6 request → 6 transaksi) | **High** — risiko charge ganda ke pelanggan | ✅ Fixed `e447890` — row-lock booking + resume pending charge; verified 6x paralel → 1 transaksi. **Live — verified produksi.** |
+| 5 | `qty` diabaikan diam-diam (`qty:3` + 1 pax → 201 `qty=1`) | **Low-Medium** — kontrak API menyesatkan, klien bisa salah kira tiket | ✅ Fixed `e447890` → 400 bila mismatch. **Live — verified produksi.** |
 | 6 | Username 1 karakter diterima | Info | 📋 Observasi — tidak diubah |
 | 7 | `stress_token.txt` JWT admin expired → diganti mint via `generate_link` | — | ✅ tooling handle otomatis |
 
@@ -245,7 +246,7 @@ Cleanup: script otomatis menghapus sailing/booking/user test yang dibuat. Data s
 
 ## Sisa Pekerjaan
 
-1. **Deploy fix API ke VPS** — masih blocked (cloudflared SSH `websocket: bad handshake`). Bug #1–#5 masih live di produksi; setelah deploy jalankan `stress-retest.mjs` ke produksi.
+1. ~~Deploy fix API ke VPS~~ — ✅ selesai via SSH langsung + key `nyx_vps`. Produksi sudah menjalankan binary terbaru; retest 30/30 PASS.
 2. ~~OTP signup end-to-end~~ — ✅ selesai: verify signup → session → login semua 200.
 3. **Payment end-to-end Midtrans sandbox** — bayar Snap riil dengan kartu test Midtrans untuk memvalidasi webhook settle → poin → e-ticket → refund transaksi yang benar-benar settled.
 4. **Instrumentasi latency DB** — ukur durasi tx/query sebelum memutuskan upgrade pooler (lihat Observasi Performa).
