@@ -184,10 +184,11 @@ func (r *BookingRepository) ListByUser(ctx context.Context, userID string, limit
 		var b domain.Booking
 		var paxRaw []byte
 		var status string
-		if err := rows.Scan(&b.ID, &b.UserID, &b.SailingID, &b.RouteID, &b.TripType,
+		if err := rows.Scan(&b.ID, &b.Code, &b.UserID, &b.SailingID, &b.RouteID, &b.TripType,
 			&b.Class, &paxRaw, &b.Qty, &b.DepartureDate, &b.ReturnSailingID,
 			&b.ReturnDepartureDate, &b.UnitPrice, &b.TotalPrice,
 			&b.PointsUsed, &b.RedemptionID, &status, &b.PaymentExpiresAt, &b.PaidAt,
+			&b.OutboundScannedAt, &b.ReturnScannedAt,
 			&b.CreatedAt, &b.UpdatedAt); err != nil {
 			return nil, err
 		}
