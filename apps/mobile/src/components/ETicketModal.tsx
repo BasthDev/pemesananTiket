@@ -14,9 +14,11 @@ interface Props {
   routeName?: string;
   scheduleLabel?: string;
   operatorLabel?: string;
+  durationLabel?: string;
   returnRouteName?: string;
   returnScheduleLabel?: string;
   returnOperatorLabel?: string;
+  returnDurationLabel?: string;
   onClose: () => void;
 }
 
@@ -41,6 +43,7 @@ interface LegTicketProps {
   dateISO: string;
   scheduleLabel?: string;
   operatorLabel?: string;
+  durationLabel?: string;
   booking: Booking;
   showTotal: boolean;
 }
@@ -55,6 +58,7 @@ function LegTicket({
   dateISO,
   scheduleLabel,
   operatorLabel,
+  durationLabel,
   booking,
   showTotal,
 }: LegTicketProps) {
@@ -122,6 +126,12 @@ function LegTicket({
             <Text style={styles.infoValue}>{operatorLabel}</Text>
           </View>
         ) : null}
+        {durationLabel ? (
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Estimasi</Text>
+            <Text style={styles.infoValue}>{durationLabel}</Text>
+          </View>
+        ) : null}
         <View style={styles.infoRow}>
           <Text style={styles.infoLabel}>Kelas</Text>
           <Text style={styles.infoValue}>{booking.class}</Text>
@@ -160,9 +170,11 @@ export default function ETicketModal({
   routeName,
   scheduleLabel,
   operatorLabel,
+  durationLabel,
   returnRouteName,
   returnScheduleLabel,
   returnOperatorLabel,
+  returnDurationLabel,
   onClose,
 }: Props) {
   if (!booking) return null;
@@ -202,6 +214,7 @@ export default function ETicketModal({
                   dateISO={booking.departure_date}
                   scheduleLabel={scheduleLabel}
                   operatorLabel={operatorLabel}
+                  durationLabel={durationLabel}
                   booking={booking}
                   showTotal
                 />
@@ -220,6 +233,7 @@ export default function ETicketModal({
                     dateISO={booking.return_departure_date ?? booking.departure_date}
                     scheduleLabel={returnScheduleLabel}
                     operatorLabel={returnOperatorLabel}
+                    durationLabel={returnDurationLabel}
                     booking={booking}
                     showTotal={false}
                   />
@@ -238,6 +252,7 @@ export default function ETicketModal({
                 dateISO={booking.departure_date}
                 scheduleLabel={scheduleLabel}
                 operatorLabel={operatorLabel}
+                durationLabel={durationLabel}
                 booking={booking}
                 showTotal
               />
