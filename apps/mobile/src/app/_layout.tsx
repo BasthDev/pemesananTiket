@@ -66,6 +66,10 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    // Background di balik sudut rounded GradientHeader — harus mendekati
+    // awal bgGradient layar (#FFFFFF → #F5F6FC) supaya lekukan header
+    // menyatu, bukan tampil sebagai card putih terpisah.
+    backgroundColor: 'transparent',
   },
   stackWrap: {
     flex: 1,
