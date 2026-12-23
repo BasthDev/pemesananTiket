@@ -432,7 +432,7 @@ export default function PesanScreen() {
       : 0
     : total;
 
-  const resetBooking = useCallback(() => {
+  const resetBooking = useCallback((opts?: { silent?: boolean }) => {
     setShowResetConfirm(false);
     setRouteId(null);
     setDepDate(null);
@@ -444,18 +444,20 @@ export default function PesanScreen() {
     setKids([]);
     setCabinClass(CLASSES[0]);
     setRedemptionId(null);
-    showPopup({
-      type: 'info',
-      title: 'Form Direset',
-      message: 'Semua pilihan rute, jadwal, dan penumpang telah dikosongkan.',
-    });
+    if (!opts?.silent) {
+      showPopup({
+        type: 'info',
+        title: 'Form Direset',
+        message: 'Semua pilihan rute, jadwal, dan penumpang telah dikosongkan.',
+      });
+    }
   }, []);
 
   useFocusEffect(
     useCallback(() => {
       void refreshRedemptions();
       if (consumeBookingFormReset()) {
-        resetBooking();
+        resetBooking({ silent: true });
       }
       // Always refresh remaining seat counts when returning to Pesan screen
       void refreshRoutes(true);
@@ -554,7 +556,7 @@ export default function PesanScreen() {
           : {}),
       });
       void refreshRedemptions();
-      resetBooking();
+      resetBooking({ silent: true });
       void refreshRoutes(true);
       showPopup({
         type: 'info',
@@ -998,7 +1000,7 @@ export default function PesanScreen() {
         message="Semua rute, jadwal, data penumpang, dan preferensi akan dikosongkan."
         confirmText="Ya, Reset"
         cancelText="Kembali"
-        onConfirm={resetBooking}
+        onConfirm={() => resetBooking()}
         onCancel={() => setShowResetConfirm(false)}
       />
 
