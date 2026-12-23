@@ -27,7 +27,11 @@ type BookingService struct {
 	promos      *repository.PromotionRepository
 	points      *repository.PointsRepository
 	adjustments *repository.AdjustmentRepository
+	notifier    *NotificationService
 }
+
+// SetNotifier memasang notification service (opsional — nil = nonaktif).
+func (s *BookingService) SetNotifier(n *NotificationService) { s.notifier = n }
 
 func NewBookingService(
 	db *pgxpool.Pool,
@@ -634,6 +638,11 @@ func (s *BookingService) CancelBooking(ctx context.Context, userID, bookingID st
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
+	}
+	if s.notifier != nil {
+		s.notifier.SendToUser(userID, "Booking Dibatalkan",
+			fmt.Sprintf("Tiket %s dibatalkan dan kursi dikembalikan.", b.Code),
+			map[string]string{"type": "booking_cancelled", "booking_id": b.ID})
 	}
 	return b, nil
 }

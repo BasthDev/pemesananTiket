@@ -14,6 +14,10 @@ import {
   type UpdateProfilePayload,
   type UserProfile,
 } from '../services/user.service';
+import {
+  registerForSession as registerNotifications,
+  unregisterForSession as unregisterNotifications,
+} from '../services/notification.service';
 
 export const PENDING_PROFILE_KEY = 'nyx_pending_profile';
 
@@ -77,6 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSession(data.session);
       if (data.session) {
         await refreshProfile();
+        void registerNotifications();
       }
       if (mounted) setReady(true);
     });
@@ -87,7 +92,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSession(newSession);
       if (newSession) {
         void refreshProfile();
+        void registerNotifications();
       } else {
+        void unregisterNotifications();
         setProfile(null);
       }
     });
@@ -100,6 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     await AuthService.signOut();
+    await unregisterNotifications();
     setProfile(null);
     setSession(null);
   }, []);

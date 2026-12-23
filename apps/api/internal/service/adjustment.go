@@ -37,6 +37,25 @@ type AdjustmentService struct {
 	gw           gateway.Gateway
 	refunder     gateway.Refunder
 	profiles     *repository.ProfileRepository
+	notifier     *NotificationService
+}
+
+// SetNotifier memasang notification service (opsional — nil = nonaktif).
+func (s *AdjustmentService) SetNotifier(n *NotificationService) { s.notifier = n }
+
+// notifyChangeCompleted memberi tahu user perubahan tiket langsung selesai
+// (tanpa menunggu pembayaran selisih).
+func (s *AdjustmentService) notifyChangeCompleted(userID string, b *domain.Booking, typ domain.AdjustmentType) {
+	if s.notifier == nil || b == nil {
+		return
+	}
+	label := "Perubahan Tiket"
+	if typ == domain.AdjustmentRefund {
+		label = "Refund Tiket"
+	}
+	s.notifier.SendToUser(userID, label+" Selesai",
+		fmt.Sprintf("Perubahan untuk tiket %s telah diproses.", b.Code),
+		map[string]string{"type": "adjustment_completed", "booking_id": b.ID})
 }
 
 func NewAdjustmentService(
@@ -576,6 +595,7 @@ func (s *AdjustmentService) RequestRefund(ctx context.Context, userID, bookingID
 	// Eksekusi refund gateway SETELAH commit — booking sudah final
 	// 'refunded'; kegagalan gateway dicatat refund_required untuk admin.
 	s.executeRefunds(ctx, adj.ID, paidTxs, bookingID, refundTotal)
+	s.notifyChangeCompleted(userID, b, domain.AdjustmentRefund)
 	return &AdjustmentResult{Adjustment: adj, Mode: "completed"}, nil
 }
 
@@ -804,6 +824,7 @@ func (s *AdjustmentService) finishChange(ctx context.Context, tx pgx.Tx, b *doma
 			s.refundDifference(ctx, userID, b.ID, -diff)
 		}
 		updated, _ := s.bookings.GetByID(ctx, b.ID, userID)
+		s.notifyChangeCompleted(userID, updated, typ)
 		return &AdjustmentResult{Adjustment: adj, Mode: "completed", Booking: updated}, nil
 	}
 
@@ -820,6 +841,7 @@ func (s *AdjustmentService) finishChange(ctx context.Context, tx pgx.Tx, b *doma
 			return nil, err
 		}
 		updated, _ := s.bookings.GetByID(ctx, b.ID, userID)
+		s.notifyChangeCompleted(userID, updated, typ)
 		return &AdjustmentResult{Adjustment: adj, Mode: "paid", Booking: updated}, nil
 	}
 
@@ -1037,7 +1059,11 @@ func (s *AdjustmentService) SettleAdjustmentCharge(ctx context.Context, txRow *d
 	if err := s.adjustments.SetStatus(ctx, tx, adj.ID, domain.AdjCompleted, nil); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.notifyChangeCompleted(txRow.UserID, b, adj.Type)
+	return nil
 }
 
 // tryRefundTx auto-refund satu transaksi paid (pola sama dengan

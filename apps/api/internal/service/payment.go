@@ -41,7 +41,11 @@ type PaymentService struct {
 	statusAPI    gateway.StatusVerifier       // verifikasi via Get Status API (Core)
 	snapVerifier gateway.SnapVerifier          // verifikasi via Snap Status API
 	refunder     gateway.Refunder             // nil = refund manual only
+	notifier     *NotificationService         // nil = notif nonaktif
 }
+
+// SetNotifier memasang notification service (opsional).
+func (s *PaymentService) SetNotifier(n *NotificationService) { s.notifier = n }
 
 func NewPaymentService(
 	db *pgxpool.Pool,
@@ -108,6 +112,7 @@ func (s *PaymentService) CreateCharge(ctx context.Context, userID, customerEmail
 		if err != nil {
 			return nil, err
 		}
+		s.notifyPaid(userID, paid)
 		return &PayResult{Mode: "paid", Booking: paid}, nil
 	}
 
@@ -406,7 +411,7 @@ func (s *PaymentService) settle(ctx context.Context, txRow *domain.PaymentTransa
 	if txRow.AdjustmentID != nil && s.adjustSvc != nil {
 		return s.adjustSvc.SettleAdjustmentCharge(ctx, txRow, channelID)
 	}
-	_, err := s.bookingSvc.PayBooking(ctx, txRow.UserID, txRow.BookingID)
+	paid, err := s.bookingSvc.PayBooking(ctx, txRow.UserID, txRow.BookingID)
 	if err != nil {
 		if errors.Is(err, ErrInvalidState) {
 			b, gerr := s.bookings.GetByID(ctx, txRow.BookingID, txRow.UserID)
@@ -419,7 +424,8 @@ func (s *PaymentService) settle(ctx context.Context, txRow *domain.PaymentTransa
 					return s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID)
 				case domain.BookingExpired:
 					// Uang masuk setelah tiket kedaluwarsa — coba revive.
-					if _, rerr := s.bookingSvc.SettleLatePaid(ctx, txRow.UserID, txRow.BookingID); rerr == nil {
+					if revived, rerr := s.bookingSvc.SettleLatePaid(ctx, txRow.UserID, txRow.BookingID); rerr == nil {
+						s.notifyPaid(txRow.UserID, revived)
 						return s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID)
 					} else if errors.Is(rerr, ErrSoldOut) || errors.Is(rerr, ErrInvalidClass) {
 						if err := s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID); err != nil {
@@ -442,7 +448,39 @@ func (s *PaymentService) settle(ctx context.Context, txRow *domain.PaymentTransa
 		}
 		return err
 	}
+	s.notifyPaid(txRow.UserID, paid)
 	return s.payments.MarkStatus(ctx, s.db, txRow.ID, "paid", channelID)
+}
+
+// notifyPaid mengirim push "tiket lunas" — no-op jika notifier nil/nonaktif.
+func (s *PaymentService) notifyPaid(userID string, b *domain.Booking) {
+	if s.notifier == nil || b == nil {
+		return
+	}
+	s.notifier.SendToUser(userID, "Tiket Berhasil Dibayar",
+		fmt.Sprintf("Tiket %s (%s) telah lunas. Selamat perjalanan!", b.Code, b.Class),
+		map[string]string{"type": "booking_paid", "booking_id": b.ID})
+}
+
+// notifyRefund memberi tahu user soal hasil refund. refunded=true → dana
+// sudah dikembalikan; false → refund diproses manual oleh admin.
+func (s *PaymentService) notifyRefund(txRow *domain.PaymentTransaction, refunded bool) {
+	if s.notifier == nil {
+		return
+	}
+	code := txRow.BookingID
+	if b, err := s.bookings.GetByID(context.Background(), txRow.BookingID, txRow.UserID); err == nil && b != nil {
+		code = b.Code
+	}
+	if refunded {
+		s.notifier.SendToUser(txRow.UserID, "Refund Diproses",
+			fmt.Sprintf("Refund untuk tiket %s sedang diproses. Dana kembali dalam 1-3 hari kerja.", code),
+			map[string]string{"type": "refund", "booking_id": txRow.BookingID})
+	} else {
+		s.notifier.SendToUser(txRow.UserID, "Refund Diproses Manual",
+			fmt.Sprintf("Refund tiket %s diproses manual oleh admin dan akan segera dikembalikan.", code),
+			map[string]string{"type": "refund_manual", "booking_id": txRow.BookingID})
+	}
 }
 
 // refundKey deterministik per logical refund: refunded_amount hanya
@@ -462,6 +500,7 @@ func (s *PaymentService) tryRefund(ctx context.Context, txRow *domain.PaymentTra
 	if s.refunder == nil {
 		log.Printf("payment %s booking %s: refund REQUIRED (gateway tidak support refund API)", txRow.OrderID, txRow.BookingID)
 		_ = s.payments.MarkRefundRequired(ctx, s.db, txRow.ID, txRow.GrossAmount)
+		s.notifyRefund(txRow, false)
 		return
 	}
 	err := s.refunder.RefundTransaction(ctx, txRow.OrderID, txRow.GrossAmount, reason, refundKey(txRow.OrderID, txRow.RefundedAmount, txRow.GrossAmount))
@@ -474,8 +513,10 @@ func (s *PaymentService) tryRefund(ctx context.Context, txRow *domain.PaymentTra
 	default:
 		log.Printf("payment %s booking %s: auto-refund GAGAL (%v) — REFUND REQUIRED manual", txRow.OrderID, txRow.BookingID, err)
 		_ = s.payments.MarkRefundRequired(ctx, s.db, txRow.ID, txRow.GrossAmount)
+		s.notifyRefund(txRow, false)
 		return
 	}
+	s.notifyRefund(txRow, true)
 	log.Printf("payment %s booking %s: auto-refund SUKSES (%s)", txRow.OrderID, txRow.BookingID, reason)
 	_ = s.payments.AddRefundedAmount(ctx, s.db, txRow.ID, txRow.GrossAmount)
 	_ = s.payments.MarkStatus(ctx, s.db, txRow.ID, "refunded", nil)

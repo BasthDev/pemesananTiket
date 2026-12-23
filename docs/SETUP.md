@@ -28,6 +28,14 @@ MIDTRANS_SERVER_KEY=
 MIDTRANS_IS_PRODUCTION=false
 TEST_QRIS_MERCHANT_ID=
 TEST_QRIS_MERCHANT_NAME=
+
+# Push notification via Firebase Cloud Messaging (opsional)
+# Kosongkan semua = fitur nonaktif total (device tetap bisa register,
+# pengiriman di-skip). Ambil dari Firebase Console → Project Settings →
+# Service Accounts → Generate new private key.
+FIREBASE_PROJECT_ID=
+FIREBASE_CLIENT_EMAIL=
+FIREBASE_PRIVATE_KEY=
 ```
 
 ### Mobile (`apps/mobile/.env`)

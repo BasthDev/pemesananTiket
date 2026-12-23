@@ -64,6 +64,14 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	paymentSvc := service.NewPaymentService(db, bookingRepo, paymentRepo, profRepo, bookingSvc, adjustmentSvc, payGW)
 	paymentHandler := handler.NewPaymentHandler(paymentSvc)
 
+	// Push notification (FCM) — env FIREBASE_* kosong → semua kirim no-op.
+	fcm := gateway.NewFCM(cfg.FirebaseProjectID, cfg.FirebaseClientEmail, cfg.FirebasePrivateKey)
+	notifSvc := service.NewNotificationService(repository.NewDeviceTokenRepository(db), fcm)
+	notifHandler := handler.NewNotificationHandler(notifSvc)
+	bookingSvc.SetNotifier(notifSvc)
+	paymentSvc.SetNotifier(notifSvc)
+	adjustmentSvc.SetNotifier(notifSvc)
+
 	authMW := middleware.SupabaseJWT(cfg.SupabaseJWTSecret, cfg.SupabaseURL)
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -133,6 +141,10 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	mux.Handle("POST /api/v1/bookings/{id}/quote", authMW(http.HandlerFunc(adjustmentHandler.Quote)))
 	mux.Handle("GET /api/v1/bookings/{id}/adjustments", authMW(http.HandlerFunc(adjustmentHandler.ListAdjustments)))
 	mux.Handle("POST /api/v1/adjustments/{aid}/pay", authMW(http.HandlerFunc(adjustmentHandler.Pay)))
+
+	// Registrasi device token untuk push notification.
+	mux.Handle("POST /api/v1/notifications/devices", authMW(http.HandlerFunc(notifHandler.RegisterDevice)))
+	mux.Handle("DELETE /api/v1/notifications/devices", authMW(http.HandlerFunc(notifHandler.UnregisterDevice)))
 
 	return &App{
 		Handler:        middleware.CORS(mux),

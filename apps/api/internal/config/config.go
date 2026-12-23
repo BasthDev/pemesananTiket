@@ -27,6 +27,13 @@ type Config struct {
 	// AdminEmails: daftar email (comma-separated) yang boleh akses
 	// /api/v1/admin/* — coupon engine CRUD untuk integrasi web admin.
 	AdminEmails []string
+
+	// Firebase Cloud Messaging (push notification). Semua kosong = fitur
+	// nonaktif: endpoint device tetap jalan, pengiriman di-skip diam-diam.
+	// FIREBASE_PRIVATE_KEY diisi PEM service account (\n literal boleh).
+	FirebaseProjectID    string
+	FirebaseClientEmail  string
+	FirebasePrivateKey   string
 }
 
 func Load() *Config {
@@ -62,5 +69,8 @@ func Load() *Config {
 		TestQRISMerchantID:   os.Getenv("TEST_QRIS_MERCHANT_ID"),
 		TestQRISMerchantNm:   os.Getenv("TEST_QRIS_MERCHANT_NAME"),
 		AdminEmails:          adminEmails,
+		FirebaseProjectID:    os.Getenv("FIREBASE_PROJECT_ID"),
+		FirebaseClientEmail:  os.Getenv("FIREBASE_CLIENT_EMAIL"),
+		FirebasePrivateKey:   strings.ReplaceAll(os.Getenv("FIREBASE_PRIVATE_KEY"), `\n`, "\n"),
 	}
 }

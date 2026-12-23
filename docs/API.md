@@ -420,6 +420,27 @@ Response `200` — `AdjustmentResult`:
 
 ---
 
+## 6.9 Notifications (Push / FCM)
+
+Push notification dikirim via **Firebase Cloud Messaging (FCM)**. Mobile app
+mendaftarkan FCM device token per user; backend mengirim notif saat event
+transaksional terjadi.
+
+```
+POST   /api/v1/notifications/devices    → daftarkan token device
+DELETE /api/v1/notifications/devices    → hapus token (logout)
+```
+
+- **POST body:** `{ "token": "<fcm-device-token>", "platform": "android" }`
+- **Response `200`:** `{ "status": "ok", "enabled": true|false }` —
+  `enabled=false` berarti backend belum dikonfigurasi Firebase
+  (`FIREBASE_*` kosong); token tetap tersimpan dan otomatis aktif begitu
+  kredensial diisi, jadi aman untuk release tanpa Firebase.
+- **Event yang memicu push:** tiket lunas dibayar, booking dibatalkan,
+  refund diproses (otomatis/manual), perubahan tiket selesai.
+
+---
+
 ## 7. Admin API (integrasi web admin)
 
 Semua endpoint admin butuh `Authorization: Bearer <token user dengan email di ADMIN_EMAILS>`.
@@ -589,4 +610,9 @@ MIDTRANS_SERVER_KEY=<key>
 MIDTRANS_IS_PRODUCTION=false
 TEST_QRIS_MERCHANT_ID=...
 TEST_QRIS_MERCHANT_NAME=...
+
+# Push notification (opsional — kosong = nonaktif, semua kirim di-skip)
+FIREBASE_PROJECT_ID=<firebase-project-id>
+FIREBASE_CLIENT_EMAIL=<service-account-client-email>
+FIREBASE_PRIVATE_KEY=<service-account-private-key-PEM>
 ```
