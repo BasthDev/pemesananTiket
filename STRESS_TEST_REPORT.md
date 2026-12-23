@@ -22,17 +22,19 @@
 | DB stress test (service layer) | 5 skenario concurrency | **5/5 PASS** |
 | HTTP API + Auth stress test | ~105 assertion | **100 PASS, 5 FAIL** |
 | Retest setelah fix (lokal, binary terbaru) | 30 assertion | **30/30 PASS** |
-| **Retest ke produksi pasca-deploy** | 30 assertion | **30/30 PASS** |
+| **Retest ke produksi pasca-deploy** | 37 assertion | **37/37 PASS** |
 | OTP forgot-password interaktif | verify → update → login → refresh | **4/4 PASS** |
 
-**5 bug/masalah ditemukan, semua sudah di-fix, di-deploy, dan diverifikasi di produksi:**
+**7 bug/masalah ditemukan, semua sudah di-fix, di-deploy, dan diverifikasi di produksi:**
 1. Path ID non-UUID → HTTP 500 + bocor SQLSTATE mentah → kini 400
 2. `trip_type=roundtrip` tanpa kaki pulang bisa dibuat → kini 400
 3. Admin create promotion tanpa `trip_types` → 500 → kini default `["oneway","roundtrip"]`
 4. **Double charge:** request `/pay` paralel pada booking sama membuat banyak `payment_transactions` → kini 1 transaksi (resume URL sama / 409 in-progress)
-5. `qty` di payload diabaikan diam-diam → kini 400 bila `qty != len(passengers)`
+5. `qty` di payload diabaikan diam-diam → kini 400 bila `qty` dikirim tidak positif / `!= len(passengers)` (field opsional; mobile tidak mengirimnya)
+6. **Refund retry tidak idempotent:** `refund_key` Midtrans pakai timestamp → retry manual bisa double refund → kini key deterministik `orderID + refunded_amount`, retry memakai key sama (provider dedupe)
+7. **Refund yatim tak terlihat:** tx `refund_required` tidak punya antrian admin → kini `GET /admin/payments/refund-queue`
 
-**Race condition yang diverifikasi aman di lokal:** oversell kursi (200 goroutine DB-level), double-cancel, 8x refund paralel (1 sukses), 10x redeem promo paralel `max_per_user=1` (1 sukses), 6x pay paralel (1 `payment_transaction`). Double-redeem **poin** juga aman by-design: `GetBalanceForUpdate` me-lock baris `user_points` `FOR UPDATE` di dalam tx — redeem paralel terserialisasi.
+**Race condition yang diverifikasi aman di produksi:** oversell kursi (200 goroutine DB-level), double-cancel, 8x refund paralel (1 sukses), 10x redeem promo paralel `max_per_user=1` (1 sukses), **10x redeem poin paralel dengan saldo pas 1x (1 sukses, balance akhir 50 — tidak overspend)**, 6x pay paralel (1 `payment_transaction`).
 
 ---
 
@@ -107,7 +109,7 @@ Latency reads: **p50 ≈ 90–130ms, p95 ≈ 150–240ms**.
 Semua ditolak dengan benar (400): body kosong, sailing_id kosong, tanggal lampau, format tanggal salah, class invalid, passengers kosong, penumpang tanpa nama, trip_type invalid, **roundtrip tanpa return leg**, **oneway dengan return leg**, **qty ≠ jumlah penumpang**.
 
 - `sailing_id` uuid valid tapi tidak ada → 404 (dapat diterima)
-- `qty` mismatch → **400** (fixed `e447890`). `qty` tidak dikirim / `0` tetap diterima (opsional).
+- `qty` opsional dengan kontrak ketat: dikirim `<= 0` atau `!= len(passengers)` → **400**; tidak dikirim → 201 (mobile memang tidak mengirim field ini).
 
 ### P5 — Booking Lifecycle ✅
 
@@ -132,6 +134,8 @@ Semua ditolak dengan benar (400): body kosong, sailing_id kosong, tanggal lampau
 | `POST /bookings/{id}/pay` | 200 `mode=redirect` + URL Snap (~426ms) |
 | Pay ulang booking sama | 200 idempotent (charge existing dikembalikan) |
 | **6x pay paralel booking sama** | **setelah fix: tepat 1 `payment_transaction`** — sisanya resume Snap URL sama (200) atau 409 `"pembayaran sedang diproses"`. Sebelum fix: 6 transaksi = risiko double charge. |
+
+Catatan arsitektur (koreksi review): row-lock booking **tidak** ditahan selama panggilan Midtrans — tx DB di-commit dulu (baris `pending` menjadi penanda in-progress), baru `gw.CreateCharge` dipanggil di luar tx. Pola ini sudah sesuai saran "insert dulu, gateway di luar transaksi". Sisa edge case sempit: bila gateway hang >2 menit, pending basi bisa di-expire dan charge baru dibuat — butuh gateway timeout >2 menit DAN user membayar kedua order; dimonitor via `refund_required`/rekonsiliasi.
 | `check-payment` | 200 (rekonsiliasi Snap Status API) |
 | `POST /payments/test/settle` | 404 — tidak terekspos di production ✅ |
 | Webhook signature salah | 400 ditolak ✅ |
@@ -152,6 +156,8 @@ Booking ditandai `paid` langsung di DB + row `payment_transactions` — **simula
 - Refund **hanya menyentuh transaksi berstatus `paid`** — status itu hanya diset webhook Midtrans bertanda tangan valid (atau intervensi manual DB). Jadi state `paid` palsu tidak bisa muncul lewat jalur API biasa.
 - Booking ditandai `refunded` + kursi dilepas + poin di-clawback **dalam satu transaksi DB**, baru kemudian gateway refund dipanggil per transaksi.
 - **Kegagalan gateway tidak disembunyikan:** tx yang gagal refund ditandai `refund_required` + adjustment jadi `refund_required` → antrian kerja manual admin, bukan ditandai sukses.
+- **Idempotency refund (ditambah pasca-review):** `refund_key` yang dikirim ke Midtrans kini deterministik — `orderID + "-r" + refunded_amount`. Karena `refunded_amount` hanya bertambah setelah refund sukses, retry atas refund yang sama memakai key yang sama → Midtrans menolak duplikat, **double refund mustahil** walau admin retry manual.
+- **Antrian refund yatim (ditambah pasca-review):** `GET /api/v1/admin/payments/refund-queue` (admin only, 403 untuk user biasa — terverifikasi) me-list semua tx `refund_required` + kode booking, urut terlama. Menutup celah operasional: kursi sudah dilepas tapi uang belum kembali kini terlihat dan bisa ditindaklanjuti.
 - **Celah yang tersisa (belum bisa diverifikasi penuh):** refund terhadap transaksi Snap yang benar-benar settle di sandbox Midtrans belum dites end-to-end (butuh pembayaran sandbox riil via Snap redirect). Ini masuk daftar sisa pekerjaan.
 
 ### P8 — Check-in/Scan Tiket ✅
@@ -173,7 +179,7 @@ Booking ditandai `paid` langsung di DB + row `payment_transactions` — **simula
 | Redeem poin (saldo 0) | 402 `"poin tidak cukup"` ✅ |
 | Redeem id ngawur | 404 |
 | **10x redeem paralel promo `max_per_user=1`** | **tepat 1 sukses** — promo row di-lock `FOR UPDATE`, count+insert terserialisasi ✅ |
-| Double-redeem poin (analisis kode) | aman by-design — `user_points` di-lock `FOR UPDATE` sebelum cek saldo |
+| Double-redeem poin | **terverifikasi empiris:** 10x redeem paralel promo points-cost dengan saldo pas 1x → tepat 1 sukses, balance akhir 50. `GetBalanceForUpdate` melakukan `INSERT ... ON CONFLICT` (menangani missing-row) lalu `SELECT ... FOR UPDATE` — terserialisasi. `user_points.user_id` PRIMARY KEY + `balance CHECK >= 0` di level DB. |
 
 ### P10 — Concurrency via API ✅
 
@@ -212,7 +218,9 @@ Observasi: username 1 karakter diterima (tidak ada min-length server-side). Mino
 | 2 | `trip_type=roundtrip` tanpa return leg → booking dibuat | **Medium** — data inkonsisten | ✅ Fixed `a69f63a` → 400. **Live — verified produksi.** |
 | 3 | Admin `POST /admin/promotions` tanpa `trip_types` → 500 | **Low-Medium** | ✅ Fixed `a69f63a` → default trip types. **Live — verified produksi.** |
 | 4 | **Double charge:** `/pay` paralel membuat banyak `payment_transactions` (6 request → 6 transaksi) | **High** — risiko charge ganda ke pelanggan | ✅ Fixed `e447890` — row-lock booking + resume pending charge; verified 6x paralel → 1 transaksi. **Live — verified produksi.** |
-| 5 | `qty` diabaikan diam-diam (`qty:3` + 1 pax → 201 `qty=1`) | **Low-Medium** — kontrak API menyesatkan, klien bisa salah kira tiket | ✅ Fixed `e447890` → 400 bila mismatch. **Live — verified produksi.** |
+| 5 | `qty` diabaikan diam-diam (`qty:3` + 1 pax → 201 `qty=1`) | **Low-Medium** — kontrak API menyesatkan, klien bisa salah kira tiket | ✅ Fixed `e447890`+`26089ac` → `*int`: `<=0`/mismatch 400, absen OK. **Live — verified produksi.** |
+| 8 | `refund_key` Midtrans pakai timestamp → retry bisa double refund | **High** — risiko refund ganda saat retry manual | ✅ Fixed `26089ac` — key deterministik `orderID-refunded_amount`. **Live.** |
+| 9 | Tx `refund_required` tidak punya antrian admin → refund yatim tak terlihat | **Medium** — kursi terlanjur dijual ulang sementara uang user belum kembali | ✅ Fixed `26089ac` — `GET /admin/payments/refund-queue`. **Live — verified produksi.** |
 | 6 | Username 1 karakter diterima | Info | 📋 Observasi — tidak diubah |
 | 7 | `stress_token.txt` JWT admin expired → diganti mint via `generate_link` | — | ✅ tooling handle otomatis |
 
@@ -246,8 +254,8 @@ Cleanup: script otomatis menghapus sailing/booking/user test yang dibuat. Data s
 
 ## Sisa Pekerjaan
 
-1. ~~Deploy fix API ke VPS~~ — ✅ selesai via SSH langsung + key `nyx_vps`. Produksi sudah menjalankan binary terbaru; retest 30/30 PASS.
+1. ~~Deploy fix API ke VPS~~ — ✅ selesai via SSH langsung + key `nyx_vps`. Produksi menjalankan binary terbaru; retest 37/37 PASS.
 2. ~~OTP signup end-to-end~~ — ✅ selesai: verify signup → session → login semua 200.
 3. **Payment end-to-end Midtrans sandbox** — bayar Snap riil dengan kartu test Midtrans untuk memvalidasi webhook settle → poin → e-ticket → refund transaksi yang benar-benar settled.
 4. **Instrumentasi latency DB** — ukur durasi tx/query sebelum memutuskan upgrade pooler (lihat Observasi Performa).
-5. Minor: validasi min-length username; putuskan nasib field `qty` di kontrak API (saat ini opsional-tapi-harus-konsisten).
+5. Minor: validasi min-length username. (Kontrak `qty` sudah diputuskan: opsional, harus `>0` dan `== len(passengers)` bila dikirim.)
