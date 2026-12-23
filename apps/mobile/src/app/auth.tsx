@@ -39,6 +39,24 @@ const MaskedView = MaskedViewRaw as unknown as React.ComponentType<{
   children?: React.ReactNode;
 }>;
 
+// Auto-scroll ke input yang sedang difocus supaya tidak ketutup
+// keyboard — dipanggil dari onFocus tiap AuthInput.
+function scrollFieldIntoView(
+  ref: React.RefObject<React.ComponentRef<typeof ScrollView> | null>,
+) {
+  const tag = TextInput.State.currentlyFocusedField();
+  if (tag == null) return;
+  setTimeout(() => {
+    (ref.current as unknown as {
+      scrollResponderScrollNativeHandleToKeyboard?: (
+        node: number,
+        offset: number,
+        preventNegative: boolean,
+      ) => void;
+    })?.scrollResponderScrollNativeHandleToKeyboard?.(tag, 120, true);
+  }, 60);
+}
+
 function AuthInput({
   label,
   icon,
@@ -87,23 +105,14 @@ export default function AuthScreen() {
   const pagerRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const loginScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const regScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-
-  // Auto-scroll ke input yang sedang difocus supaya tidak ketutup
-  // keyboard — dipanggil dari onFocus tiap AuthInput.
-  const scrollToFocused =
-    (ref: React.RefObject<React.ComponentRef<typeof ScrollView> | null>) => () => {
-      const tag = TextInput.State.currentlyFocusedField();
-      if (tag == null) return;
-      setTimeout(() => {
-        (ref.current as unknown as {
-          scrollResponderScrollNativeHandleToKeyboard?: (
-            node: number,
-            offset: number,
-            preventNegative: boolean,
-          ) => void;
-        })?.scrollResponderScrollNativeHandleToKeyboard?.(tag, 120, true);
-      }, 60);
-    };
+  const handleLoginFocus = useCallback(
+    () => scrollFieldIntoView(loginScrollRef),
+    [],
+  );
+  const handleRegFocus = useCallback(
+    () => scrollFieldIntoView(regScrollRef),
+    [],
+  );
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -394,7 +403,7 @@ export default function AuthScreen() {
                       onChangeText={setEmail}
                       autoCapitalize="none"
                       keyboardType="email-address"
-                      onFocus={scrollToFocused(loginScrollRef)}
+                      onFocus={handleLoginFocus}
                     />
 
                     <AuthInput
@@ -403,7 +412,7 @@ export default function AuthScreen() {
                       value={password}
                       onChangeText={setPassword}
                       secureTextEntry
-                      onFocus={scrollToFocused(loginScrollRef)}
+                      onFocus={handleLoginFocus}
                     />
 
                     <Pressable
@@ -456,7 +465,7 @@ export default function AuthScreen() {
                       value={fullName}
                       onChangeText={setFullName}
                       autoCapitalize="words"
-                      onFocus={scrollToFocused(regScrollRef)}
+                      onFocus={handleRegFocus}
                     />
                     <AuthInput
                       label="Username"
@@ -464,7 +473,7 @@ export default function AuthScreen() {
                       value={username}
                       onChangeText={setUsername}
                       autoCapitalize="none"
-                      onFocus={scrollToFocused(regScrollRef)}
+                      onFocus={handleRegFocus}
                     />
 
                     <AuthInput
@@ -474,7 +483,7 @@ export default function AuthScreen() {
                       onChangeText={setEmail}
                       autoCapitalize="none"
                       keyboardType="email-address"
-                      onFocus={scrollToFocused(regScrollRef)}
+                      onFocus={handleRegFocus}
                     />
 
                     <AuthInput
@@ -484,7 +493,7 @@ export default function AuthScreen() {
                       onChangeText={setPhone}
                       keyboardType="phone-pad"
                       autoCapitalize="none"
-                      onFocus={scrollToFocused(regScrollRef)}
+                      onFocus={handleRegFocus}
                     />
 
                     <AuthInput
@@ -493,7 +502,7 @@ export default function AuthScreen() {
                       value={password}
                       onChangeText={setPassword}
                       secureTextEntry
-                      onFocus={scrollToFocused(regScrollRef)}
+                      onFocus={handleRegFocus}
                     />
 
                     <AuthInput
@@ -502,7 +511,7 @@ export default function AuthScreen() {
                       value={confirmPass}
                       onChangeText={setConfirmPass}
                       secureTextEntry
-                      onFocus={scrollToFocused(regScrollRef)}
+                      onFocus={handleRegFocus}
                     />
 
                     <CustomDatePicker value={dob} onChange={setDob} />

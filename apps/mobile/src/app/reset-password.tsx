@@ -15,7 +15,7 @@ import { router } from 'expo-router';
 import { AuthService } from '../services/auth.service';
 import { useAuth } from '../lib/auth';
 import { useHeader } from '../lib/header';
-import { Colors, FontSize, FontWeight } from '../lib/theme';
+import { Colors, FontSize } from '../lib/theme';
 import {
   HeaderBackButton,
   MorphingLoadingButton,
