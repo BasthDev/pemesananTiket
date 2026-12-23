@@ -144,7 +144,7 @@ export default function VerifyOtpScreen() {
     <LinearGradient colors={Colors.bgGradient} style={styles.flex}>
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
           contentContainerStyle={styles.scroll}
