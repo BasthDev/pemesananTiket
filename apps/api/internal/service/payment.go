@@ -373,11 +373,11 @@ func (s *PaymentService) HandleNotification(ctx context.Context, n *gateway.Noti
 		return nil // sudah diproses — abaikan duplikat
 	}
 
-	// Anti-tamper: gross_amount WAJIB valid dan cocok dengan tagihan server.
-	// Notifikasi tanpa nominal (kosong/tidak parseable) ditolak — jangan
-	// pernah settle berdasarkan status saja.
+	// Anti-tamper: gross_amount WAJIB valid, bulat, dan sama persis dengan
+	// tagihan server. int() truncation tidak dipakai — "15000.99" tidak
+	// boleh dianggap sama dengan 15000.
 	gross, err := strconv.ParseFloat(n.GrossAmount, 64)
-	if err != nil || int(gross) != txRow.GrossAmount {
+	if err != nil || gross != float64(txRow.GrossAmount) {
 		return errors.New("gross_amount tidak valid atau tidak cocok")
 	}
 

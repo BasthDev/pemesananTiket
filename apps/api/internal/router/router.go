@@ -86,8 +86,7 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 			_, _ = w.Write([]byte(`{"status":"db_down"}`))
 			return
 		}
-		stats, _ := json.Marshal(service.CacheStats())
-		_, _ = w.Write([]byte(`{"status":"ok","db":"connected","cache":` + string(stats) + `}`))
+		_, _ = w.Write([]byte(`{"status":"ok","db":"connected"}`))
 	})
 
 	mux.Handle("GET /api/v1/profile", authMW(http.HandlerFunc(profHandler.GetMyProfile)))
@@ -170,6 +169,12 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 
 	// Housekeeping sweep — expire hold & redemption kedaluwarsa.
 	mux.Handle("POST /api/v1/admin/sweep", authMW(adminOnly(http.HandlerFunc(adminHandler.Sweep))))
+
+	// Metrik internal (cache hit/miss) — khusus admin, tidak publik.
+	mux.Handle("GET /api/v1/admin/stats", authMW(adminOnly(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(service.CacheStats())
+	}))))
 
 	return &App{
 		Handler:        middleware.CORS(mux),

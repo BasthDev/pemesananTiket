@@ -101,6 +101,19 @@ func TestJWTWrongAudience(t *testing.T) {
 	}
 }
 
+func TestJWTAlgNoneRejected(t *testing.T) {
+	// alg "none" tidak boleh pernah diterima.
+	mw := SupabaseJWT(testSecret, testSBURL)(okHandler())
+	tok := jwt.NewWithClaims(jwt.SigningMethodNone, validClaims())
+	s, err := tok.SignedString(jwt.UnsafeAllowNoneSignatureType)
+	if err != nil {
+		t.Fatalf("sign none: %v", err)
+	}
+	if code := doReq(t, mw, s); code != http.StatusUnauthorized {
+		t.Fatalf("alg none harus 401, dapat %d", code)
+	}
+}
+
 func TestJWTExpired(t *testing.T) {
 	mw := SupabaseJWT(testSecret, testSBURL)(okHandler())
 	claims := validClaims()

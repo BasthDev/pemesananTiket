@@ -303,6 +303,15 @@ func (m *Midtrans) GetSnapStatus(ctx context.Context, paymentURL string) (*Notif
 	}, nil
 }
 
+// grossAmountEqual membandingkan dua nominal gross_amount sebagai float
+// eksak — int() truncation dihindari ("15000.99" ≠ 15000). Salah satu
+// sisi kosong/tidak parseable → false.
+func grossAmountEqual(a, b string) bool {
+	fa, err1 := strconv.ParseFloat(a, 64)
+	fb, err2 := strconv.ParseFloat(b, 64)
+	return err1 == nil && err2 == nil && fa == fb
+}
+
 // VerifySnapStatus memverifikasi notifikasi webhook dengan mencocokkan
 // field-nya ke hasil Snap Status API (server-to-server, lebih kuat dari
 // signature semata). paymentURL adalah redirect_url Snap yang tersimpan.
@@ -317,10 +326,8 @@ func (m *Midtrans) VerifySnapStatus(ctx context.Context, paymentURL string, n *N
 	if st.StatusCode != n.StatusCode || st.TransactionStatus != n.TransactionStatus {
 		return false, nil
 	}
-	// Gross amount wajib ada di kedua sisi dan sama nominalnya.
-	gf, err1 := strconv.ParseFloat(n.GrossAmount, 64)
-	sf, err2 := strconv.ParseFloat(st.GrossAmount, 64)
-	if err1 != nil || err2 != nil || int(gf) != int(sf) {
+	// Gross amount wajib ada di kedua sisi dan SAMA PERSIS nominalnya.
+	if !grossAmountEqual(n.GrossAmount, st.GrossAmount) {
 		return false, nil
 	}
 	return true, nil
@@ -366,9 +373,7 @@ func (m *Midtrans) VerifyNotification(ctx context.Context, n *Notification) (boo
 	if st.StatusCode != n.StatusCode || st.TransactionStatus != n.TransactionStatus {
 		return false, nil
 	}
-	gf, err1 := strconv.ParseFloat(n.GrossAmount, 64)
-	sf, err2 := strconv.ParseFloat(st.GrossAmount, 64)
-	if err1 != nil || err2 != nil || int(gf) != int(sf) {
+	if !grossAmountEqual(n.GrossAmount, st.GrossAmount) {
 		return false, nil
 	}
 	return true, nil

@@ -73,6 +73,26 @@ func TestSnapTokenFromURL(t *testing.T) {
 	}
 }
 
+func TestGrossAmountEqual(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want bool
+	}{
+		{"15000.00", "15000.00", true},
+		{"15000", "15000.00", true},
+		{"15000.99", "15000.00", false}, // desimal tidak boleh terpotong
+		{"15000.00", "", false},
+		{"", "15000.00", false},
+		{"abc", "15000.00", false},
+		{"", "", false},
+	}
+	for _, c := range cases {
+		if got := grossAmountEqual(c.a, c.b); got != c.want {
+			t.Errorf("grossAmountEqual(%q,%q)=%v want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
+
 func TestRefundDupPattern(t *testing.T) {
 	dup := []string{
 		`{"error_messages":["refund_key already used"]}`,
