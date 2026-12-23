@@ -74,6 +74,14 @@
 | `grant_type=refresh_token` | 200 |
 | **Reuse OTP yang sama** | 403 `otp_expired` — one-time use ✅ |
 
+### OTP Signup Interaktif (email alias, inbox sama) ✅
+
+| Langkah | Hasil |
+|---|---|
+| `POST /auth/v1/signup` email baru | 200, `confirmation_sent_at` ter-set |
+| `verifyOtp {type:'signup', token}` | 200, **session dibuat** |
+| Login `grant_type=password` setelah verify | 200 ✅ |
+
 ### P2 — AuthN/AuthZ API ✅ (6/6)
 
 | Test | Hasil |
@@ -238,7 +246,7 @@ Cleanup: script otomatis menghapus sailing/booking/user test yang dibuat. Data s
 ## Sisa Pekerjaan
 
 1. **Deploy fix API ke VPS** — masih blocked (cloudflared SSH `websocket: bad handshake`). Bug #1–#5 masih live di produksi; setelah deploy jalankan `stress-retest.mjs` ke produksi.
-2. **OTP signup end-to-end** — signUp ke alias email sudah dikirim OTP-nya; menunggu kode OTP untuk verifikasi `verifyOtp signup → session`.
+2. ~~OTP signup end-to-end~~ — ✅ selesai: verify signup → session → login semua 200.
 3. **Payment end-to-end Midtrans sandbox** — bayar Snap riil dengan kartu test Midtrans untuk memvalidasi webhook settle → poin → e-ticket → refund transaksi yang benar-benar settled.
 4. **Instrumentasi latency DB** — ukur durasi tx/query sebelum memutuskan upgrade pooler (lihat Observasi Performa).
 5. Minor: validasi min-length username; putuskan nasib field `qty` di kontrak API (saat ini opsional-tapi-harus-konsisten).
