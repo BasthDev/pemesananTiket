@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  findNodeHandle,
   Image,
   KeyboardAvoidingView,
   TextInput,
@@ -44,7 +45,8 @@ const MaskedView = MaskedViewRaw as unknown as React.ComponentType<{
 function scrollFieldIntoView(
   ref: React.RefObject<React.ComponentRef<typeof ScrollView> | null>,
 ) {
-  const tag = TextInput.State.currentlyFocusedField();
+  const input = TextInput.State.currentlyFocusedInput();
+  const tag = input ? findNodeHandle(input) : null;
   if (tag == null) return;
   setTimeout(() => {
     (ref.current as unknown as {

@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  findNodeHandle,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -78,7 +79,8 @@ export default function ResetPasswordScreen() {
 
   // Auto-scroll ke input yang difocus supaya tidak ketutup keyboard
   const scrollToFocused = () => {
-    const tag = TextInput.State.currentlyFocusedField();
+    const input = TextInput.State.currentlyFocusedInput();
+    const tag = input ? findNodeHandle(input) : null;
     if (tag == null) return;
     setTimeout(() => {
       (scrollRef.current as unknown as {
