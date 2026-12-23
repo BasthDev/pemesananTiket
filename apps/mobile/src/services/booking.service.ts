@@ -11,6 +11,7 @@ export interface PassengerPayload {
 
 export interface Booking {
   id: string;
+  code: string;
   user_id: string;
   sailing_id: string;
   route_id: string;
@@ -28,6 +29,8 @@ export interface Booking {
   status: 'held' | 'paid' | 'cancelled' | 'expired' | 'refunded';
   payment_expires_at: string;
   paid_at: string | null;
+  outbound_scanned_at: string | null;
+  return_scanned_at: string | null;
   created_at: string;
   updated_at: string;
 }

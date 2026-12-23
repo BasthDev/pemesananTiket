@@ -24,6 +24,7 @@ type Passenger struct {
 
 type Booking struct {
 	ID                  string        `json:"id"`
+	Code                string        `json:"code"`
 	UserID              string        `json:"user_id"`
 	SailingID           string        `json:"sailing_id"`
 	RouteID             string        `json:"route_id"`
@@ -41,6 +42,8 @@ type Booking struct {
 	Status              BookingStatus `json:"status"`
 	PaymentExpiresAt    time.Time     `json:"payment_expires_at"`
 	PaidAt              *time.Time    `json:"paid_at"`
+	OutboundScannedAt   *time.Time    `json:"outbound_scanned_at"`
+	ReturnScannedAt     *time.Time    `json:"return_scanned_at"`
 	CreatedAt           time.Time     `json:"created_at"`
 	UpdatedAt           time.Time     `json:"updated_at"`
 }

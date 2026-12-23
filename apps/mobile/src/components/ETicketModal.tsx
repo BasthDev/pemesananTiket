@@ -35,6 +35,7 @@ interface LegTicketProps {
   legLabel: string;
   qrValue: string;
   code: string;
+  scannedAt?: string | null;
   routeName?: string;
   fallbackRouteId: string;
   dateISO: string;
@@ -48,6 +49,7 @@ function LegTicket({
   legLabel,
   qrValue,
   code,
+  scannedAt,
   routeName,
   fallbackRouteId,
   dateISO,
@@ -58,9 +60,17 @@ function LegTicket({
 }: LegTicketProps) {
   return (
     <View style={styles.ticket}>
-      <View style={styles.legBadge}>
-        <Ionicons name="boat" size={12} color={Colors.surfaceWhite} />
-        <Text style={styles.legBadgeText}>{legLabel}</Text>
+      <View style={styles.legBadgeRow}>
+        <View style={styles.legBadge}>
+          <Ionicons name="boat" size={12} color={Colors.surfaceWhite} />
+          <Text style={styles.legBadgeText}>{legLabel}</Text>
+        </View>
+        {scannedAt ? (
+          <View style={styles.usedBadge}>
+            <Ionicons name="checkmark-circle" size={13} color={Colors.surfaceWhite} />
+            <Text style={styles.usedBadgeText}>Sudah Dipakai</Text>
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.qrWrap}>
@@ -157,7 +167,7 @@ export default function ETicketModal({
 }: Props) {
   if (!booking) return null;
 
-  const code = booking.id.slice(0, 8).toUpperCase();
+  const code = booking.code || booking.id.slice(0, 8).toUpperCase();
   const isRoundtrip =
     booking.trip_type === 'roundtrip' && !!booking.return_departure_date;
 
@@ -184,8 +194,9 @@ export default function ETicketModal({
               <FadeSlideIn beginY={16}>
                 <LegTicket
                   legLabel="Tiket Pergi"
-                  qrValue={`${booking.id}:outbound`}
+                  qrValue={`${code}-OUT`}
                   code={`${code}-OUT`}
+                  scannedAt={booking.outbound_scanned_at}
                   routeName={routeName}
                   fallbackRouteId={booking.route_id}
                   dateISO={booking.departure_date}
@@ -201,8 +212,9 @@ export default function ETicketModal({
                 <View style={styles.returnWrap}>
                   <LegTicket
                     legLabel="Tiket Pulang"
-                    qrValue={`${booking.id}:return`}
+                    qrValue={`${code}-RET`}
                     code={`${code}-RET`}
+                    scannedAt={booking.return_scanned_at}
                     routeName={returnRouteName}
                     fallbackRouteId={booking.route_id}
                     dateISO={booking.return_departure_date ?? booking.departure_date}
@@ -218,8 +230,9 @@ export default function ETicketModal({
             <FadeSlideIn beginY={16}>
               <LegTicket
                 legLabel="E-Tiket"
-                qrValue={booking.id}
-                code={code}
+                qrValue={`${code}-OUT`}
+                code={`${code}-OUT`}
+                scannedAt={booking.outbound_scanned_at}
                 routeName={routeName}
                 fallbackRouteId={booking.route_id}
                 dateISO={booking.departure_date}
@@ -302,6 +315,26 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: Radius.pill,
     marginBottom: Spacing.sm,
+  },
+  legBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.sm,
+  },
+  usedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#16A34A',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radius.pill,
+  },
+  usedBadgeText: {
+    color: Colors.surfaceWhite,
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
   },
   legBadgeText: {
     color: Colors.surfaceWhite,

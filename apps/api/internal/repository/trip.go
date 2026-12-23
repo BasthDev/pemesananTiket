@@ -309,6 +309,18 @@ func (r *TripRepository) RouteExists(ctx context.Context, id string) (bool, erro
 	return ok, err
 }
 
+func (r *TripRepository) GetRoute(ctx context.Context, id string) (*domain.FerryRoute, error) {
+	var rt domain.FerryRoute
+	err := r.db.QueryRow(ctx, `
+		SELECT id, from_name, to_name, active, sort_order, created_at
+		FROM public.ferry_routes WHERE id = $1
+	`, id).Scan(&rt.ID, &rt.FromName, &rt.ToName, &rt.Active, &rt.SortOrder, &rt.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &rt, nil
+}
+
 func (r *TripRepository) CreateRoute(ctx context.Context, rt *domain.FerryRoute) error {
 	return r.db.QueryRow(ctx, `
 		INSERT INTO public.ferry_routes (id, from_name, to_name, active, sort_order)

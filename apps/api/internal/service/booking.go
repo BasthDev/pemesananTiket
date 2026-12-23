@@ -168,6 +168,11 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 		return nil, ErrInvalidInput
 	}
 
+	code, err := newBookingCode()
+	if err != nil {
+		return nil, err
+	}
+
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -363,6 +368,7 @@ func (s *BookingService) HoldBooking(ctx context.Context, userID string, in doma
 	}
 
 	booking := &domain.Booking{
+		Code:                code,
 		UserID:              userID,
 		SailingID:           sailing.ID,
 		RouteID:             sailing.RouteID,

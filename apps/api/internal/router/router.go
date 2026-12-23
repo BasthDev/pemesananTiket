@@ -40,6 +40,7 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	bookingRepo := repository.NewBookingRepository(db)
 	bookingSvc := service.NewBookingService(db, bookingRepo, tripRepo, promoRepo, pointsRepo)
 	bookingHandler := handler.NewBookingHandler(bookingSvc)
+	checkinHandler := handler.NewCheckinHandler(bookingSvc)
 
 	adjustmentRepo := repository.NewAdjustmentRepository(db)
 
@@ -103,6 +104,9 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	mux.Handle("POST /api/v1/admin/sailings", authMW(adminOnly(http.HandlerFunc(tripHandler.AdminCreateSailing))))
 	mux.Handle("PUT /api/v1/admin/sailings/{id}", authMW(adminOnly(http.HandlerFunc(tripHandler.AdminUpdateSailing))))
 	mux.Handle("DELETE /api/v1/admin/sailings/{id}", authMW(adminOnly(http.HandlerFunc(tripHandler.AdminDeleteSailing))))
+
+	// Check-in tiket di pelabuhan — khusus akun admin/petugas.
+	mux.Handle("POST /api/v1/checkin/scan", authMW(adminOnly(http.HandlerFunc(checkinHandler.Scan))))
 
 	mux.Handle("GET /api/v1/points/me", authMW(http.HandlerFunc(pointsHandler.GetMyPoints)))
 

@@ -483,6 +483,46 @@ DELETE /api/v1/admin/sailings/{id}  → hapus (409 bila sudah ada booking)
 
 **Validasi:** format jam `HH:MM[:SS]`, kelas ∈ {`Ekonomi`,`Kabin`,`Suite`}, `days_of_week` ⊆ 0–6, unique `(route_id, depart_time)` → `400` bila duplikat.
 
+### 7.4 Check-in / Scan Tiket
+
+```
+POST /api/v1/checkin/scan   (admin only)
+Body: { "qr": "NYX-XXXXXX-OUT" }
+```
+
+Scan QR e-tiket di pelabuhan. Payload yang didukung:
+
+| Format QR | Leg |
+|---|---|
+| `NYX-XXXXXX-OUT` | outbound (pergi) — dipakai juga untuk tiket oneway |
+| `NYX-XXXXXX-RET` | return (pulang) |
+| `NYX-XXXXXX` | outbound |
+| `<uuid>` / `<uuid>:outbound` / `<uuid>:return` | kompatibel tiket lama (QR = booking.id) |
+
+**Response `ok:true`:**
+```json
+{
+  "ok": true, "reason": "ok",
+  "message": "Check-in BERHASIL — leg PERGI",
+  "leg": "outbound", "code": "NYX-XXXXXX",
+  "route_from": "Karimunjawa", "route_to": "Jepara",
+  "carrier": "KM Sinar Bahari", "class": "Ekonomi", "qty": 1,
+  "departure": "2026-12-24 13:00:00", "arrive": "15:15:00",
+  "expires_at": "2026-12-24T14:00:00+07:00",
+  "passengers": [{"title":"Tuan","name":"Basth","nationality":"Indonesia"}],
+  "booking_id": "...", "trip_type": "roundtrip"
+}
+```
+
+**`reason` selain `ok`:**
+- `already_used` — leg sudah discan (disertai `scanned_at`)
+- `expired` — lewat jadwal berangkat + grace 1 jam (WIB)
+- `not_paid` — booking belum lunas / cancelled / refunded / expired
+- `not_found` — kode tidak dikenal
+- `invalid_leg` — scan `RET` pada tiket oneway
+
+Scan leg dicatat atomik di `outbound_scanned_at` / `return_scanned_at` — scan ganda mustahil (single `UPDATE ... WHERE scanned_at IS NULL`). Kode booking `NYX-XXXXXX` (alfabet tanpa 0/O/1/I) unik per booking, muncul di semua response booking (`code`, `outbound_scanned_at`, `return_scanned_at`).
+
 ---
 
 ## 8. Environment Variables Backend

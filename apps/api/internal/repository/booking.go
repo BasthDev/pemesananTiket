@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,19 +29,21 @@ func NewBookingRepository(db *pgxpool.Pool) *BookingRepository {
 	return &BookingRepository{db: db}
 }
 
-const bookingCols = `id, user_id, sailing_id, route_id, trip_type, class, passengers,
+const bookingCols = `id, code, user_id, sailing_id, route_id, trip_type, class, passengers,
 	qty, departure_date::text, return_sailing_id, return_departure_date::text,
 	unit_price, total_price, points_used, redemption_id,
-	status, payment_expires_at, paid_at, created_at, updated_at`
+	status, payment_expires_at, paid_at, outbound_scanned_at, return_scanned_at,
+	created_at, updated_at`
 
 func scanBooking(row pgx.Row) (*domain.Booking, error) {
 	var b domain.Booking
 	var paxRaw []byte
 	var status string
-	err := row.Scan(&b.ID, &b.UserID, &b.SailingID, &b.RouteID, &b.TripType, &b.Class,
+	err := row.Scan(&b.ID, &b.Code, &b.UserID, &b.SailingID, &b.RouteID, &b.TripType, &b.Class,
 		&paxRaw, &b.Qty, &b.DepartureDate, &b.ReturnSailingID, &b.ReturnDepartureDate,
 		&b.UnitPrice, &b.TotalPrice, &b.PointsUsed, &b.RedemptionID, &status,
-		&b.PaymentExpiresAt, &b.PaidAt, &b.CreatedAt, &b.UpdatedAt)
+		&b.PaymentExpiresAt, &b.PaidAt, &b.OutboundScannedAt, &b.ReturnScannedAt,
+		&b.CreatedAt, &b.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -121,16 +124,16 @@ func (r *BookingRepository) Create(ctx context.Context, tx pgx.Tx, b *domain.Boo
 	}
 	return scanBooking(tx.QueryRow(ctx, `
 		INSERT INTO public.bookings
-			(user_id, sailing_id, route_id, trip_type, class, passengers, qty,
+			(user_id, code, sailing_id, route_id, trip_type, class, passengers, qty,
 			 departure_date, return_sailing_id, return_departure_date,
 			 unit_price, total_price, points_used, redemption_id,
 			 status, payment_expires_at)
-		VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8::date,$9,$10::date,$11,$12,$13,$14,'held',$15)
+		VALUES ($1,$16,$2,$3,$4,$5,$6::jsonb,$7,$8::date,$9,$10::date,$11,$12,$13,$14,'held',$15)
 		RETURNING `+bookingCols,
 		b.UserID, b.SailingID, b.RouteID, b.TripType, b.Class, paxJSON, b.Qty,
 		b.DepartureDate, b.ReturnSailingID, b.ReturnDepartureDate,
 		b.UnitPrice, b.TotalPrice, b.PointsUsed, b.RedemptionID,
-		b.PaymentExpiresAt,
+		b.PaymentExpiresAt, b.Code,
 	))
 }
 
@@ -289,4 +292,41 @@ func (r *BookingRepository) MarkCancelled(ctx context.Context, tx pgx.Tx, id, us
 		return nil, err
 	}
 	return &rb, nil
+}
+
+// GetByCode lookup booking by kode unik (untuk check-in petugas — tanpa filter user).
+func (r *BookingRepository) GetByCode(ctx context.Context, code string) (*domain.Booking, error) {
+	return scanBooking(r.db.QueryRow(ctx, `
+		SELECT `+bookingCols+` FROM public.bookings WHERE upper(code) = upper($1)
+	`, code))
+}
+
+// GetByIDAny lookup booking by UUID tanpa filter user (check-in fallback QR lama).
+func (r *BookingRepository) GetByIDAny(ctx context.Context, id string) (*domain.Booking, error) {
+	return scanBooking(r.db.QueryRow(ctx, `
+		SELECT `+bookingCols+` FROM public.bookings WHERE id = $1::uuid
+	`, id))
+}
+
+// MarkLegScanned atomically stamps a leg's scanned_at — single UPDATE, so a
+// concurrent double-scan can only win once (rows affected = 1 means success).
+func (r *BookingRepository) MarkLegScanned(ctx context.Context, bookingID, leg string) (bool, error) {
+	var col string
+	switch leg {
+	case "outbound":
+		col = "outbound_scanned_at"
+	case "return":
+		col = "return_scanned_at"
+	default:
+		return false, fmt.Errorf("leg tidak valid: %s", leg)
+	}
+	tag, err := r.db.Exec(ctx, `
+		UPDATE public.bookings
+		SET `+col+` = NOW(), updated_at = NOW()
+		WHERE id = $1::uuid AND `+col+` IS NULL
+	`, bookingID)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }

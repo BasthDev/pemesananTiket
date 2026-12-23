@@ -79,7 +79,7 @@ Voucher per user: `id`, `user_id`, `promo_id`, `class`, `points_cost`, `status` 
 
 ### `bookings`
 
-`id`, `user_id`, `sailing_id` (FK), `route_id`, `trip_type`, `class`, `passengers` (JSONB), `qty`, `departure_date`, `return_sailing_id`/`return_departure_date` (roundtrip), `unit_price`, `total_price` (sudah dipotong diskon kupon), `points_used`, `redemption_id` (FK → `promo_redemptions`), `status` (`pending`/`paid`/`expired`/`cancelled`/`refunded`), `payment_expires_at`, `paid_at`, timestamps.
+`id`, `code` (UNIQUE, format `NYX-XXXXXX` — kode e-tiket/check-in), `user_id`, `sailing_id` (FK), `route_id`, `trip_type`, `class`, `passengers` (JSONB), `qty`, `departure_date`, `return_sailing_id`/`return_departure_date` (roundtrip), `unit_price`, `total_price` (sudah dipotong diskon kupon), `points_used`, `redemption_id` (FK → `promo_redemptions`), `status` (`pending`/`paid`/`expired`/`cancelled`/`refunded`), `payment_expires_at`, `paid_at`, `outbound_scanned_at`/`return_scanned_at` (check-in per leg, migrasi `015`), timestamps.
 
 ### `payment_transactions`
 
@@ -101,6 +101,7 @@ Satu baris per permintaan perubahan tiket `paid` (maks 1 yang `open` per booking
 - **Bayar:** booking di-lock row-level; `ExpirePendingByBooking` menutup attempt lama; webhook idempotent; late-paid me-reattach voucher.
 - **Adjustment:** booking + semua sailing terkait di-lock `FOR UPDATE` (urutan id sorted → anti deadlock); `HasOpen` mencegah 2 perubahan konkuren; kursi lama direstore & baru di-reserve atomik dalam tx yang sama; charge selisih `expire`/`deny`/`cancel` → adjustment otomatis `failed` (`FailIfAwaitingPayment`, hanya jika masih `awaiting_payment`); pembayaran telat untuk adjustment yang sudah `failed` → tx `paid` lalu auto-refund.
 - **FK proteksi:** `bookings.sailing_id` mencegah hapus sailing yang punya booking (API balas `409` dengan pesan jelas — gunakan `active=false` untuk nonaktifkan).
+- **Check-in:** `MarkLegScanned` = single `UPDATE ... WHERE <leg>_scanned_at IS NULL` → scan ganda mustahil walau konkuren; expiry leg = tanggal + jam berangkat (WIB) + grace 1 jam.
 
 ## 4. Supabase Storage (`avatars`)
 
