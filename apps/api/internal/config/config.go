@@ -28,11 +28,13 @@ type Config struct {
 	// /api/v1/admin/* — coupon engine CRUD untuk integrasi web admin.
 	AdminEmails []string
 
-	// AdminAPIKey: shared secret untuk integrasi sistem eksternal
-	// (petugas/pelabuhan milik partner). Request dengan header
-	// X-Admin-Key yang cocok bypass JWT Supabase di endpoint check-in.
-	// Kosong = nonaktif.
-	AdminAPIKey string
+	// AdminAPIKeys: peta API key → identitas operator untuk integrasi
+	// sistem eksternal (petugas/pelabuhan milik partner). Request dengan
+	// header X-Admin-Key yang cocok bypass JWT Supabase di endpoint
+	// check-in, dan identitas operator ikut tercatat di context.
+	// Format env ADMIN_API_KEYS: "key1=OperatorA,key2=OperatorB".
+	// ADMIN_API_KEY tunggal tetap didukung (identitas "admin-key").
+	AdminAPIKeys map[string]string
 
 	// Firebase Cloud Messaging (push notification). Semua kosong = fitur
 	// nonaktif: endpoint device tetap jalan, pengiriman di-skip diam-diam.
@@ -62,6 +64,17 @@ func Load() *Config {
 		}
 	}
 
+	// ADMIN_API_KEYS="key1=Nama Operator,key2=Nama Operator2"
+	adminAPIKeys := map[string]string{}
+	for _, pair := range strings.Split(os.Getenv("ADMIN_API_KEYS"), ",") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(pair), "="); ok && k != "" {
+			adminAPIKeys[k] = strings.TrimSpace(v)
+		}
+	}
+	if single := os.Getenv("ADMIN_API_KEY"); single != "" {
+		adminAPIKeys[single] = "admin-key"
+	}
+
 	return &Config{
 		Port:                 port,
 		SupabaseJWTSecret:    os.Getenv("SUPABASE_JWT_SECRET"),
@@ -75,7 +88,7 @@ func Load() *Config {
 		TestQRISMerchantID:   os.Getenv("TEST_QRIS_MERCHANT_ID"),
 		TestQRISMerchantNm:   os.Getenv("TEST_QRIS_MERCHANT_NAME"),
 		AdminEmails:          adminEmails,
-		AdminAPIKey:          os.Getenv("ADMIN_API_KEY"),
+		AdminAPIKeys:         adminAPIKeys,
 		FirebaseProjectID:    os.Getenv("FIREBASE_PROJECT_ID"),
 		FirebaseClientEmail:  os.Getenv("FIREBASE_CLIENT_EMAIL"),
 		FirebasePrivateKey:   strings.ReplaceAll(os.Getenv("FIREBASE_PRIVATE_KEY"), `\n`, "\n"),

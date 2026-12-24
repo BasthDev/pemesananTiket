@@ -126,8 +126,8 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	//  2. JWT Supabase + email di ADMIN_EMAILS (fallback)
 	scanRaw := http.Handler(http.HandlerFunc(checkinHandler.Scan))
 	scanHandler := authMW(adminOnly(http.HandlerFunc(checkinHandler.Scan)))
-	if cfg.AdminAPIKey != "" {
-		scanHandler = middleware.AdminAPIKeyOr(cfg.AdminAPIKey, scanRaw, scanHandler)
+	if len(cfg.AdminAPIKeys) > 0 {
+		scanHandler = middleware.AdminAPIKeyOr(cfg.AdminAPIKeys, scanRaw, scanHandler)
 	}
 	mux.Handle("POST /api/v1/checkin/scan", scanHandler)
 
