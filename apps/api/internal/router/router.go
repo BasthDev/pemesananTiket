@@ -121,8 +121,15 @@ func Build(cfg *config.Config, db *pgxpool.Pool) *App {
 	mux.Handle("GET /api/v1/admin/payments/refund-queue", authMW(adminOnly(http.HandlerFunc(paymentHandler.AdminRefundQueue))))
 	mux.Handle("POST /api/v1/admin/payments/{orderID}/retry-refund", authMW(adminOnly(http.HandlerFunc(paymentHandler.AdminRetryRefund))))
 
-	// Check-in tiket di pelabuhan — khusus akun admin/petugas.
-	mux.Handle("POST /api/v1/checkin/scan", authMW(adminOnly(http.HandlerFunc(checkinHandler.Scan))))
+	// Check-in tiket di pelabuhan — dua jalur auth:
+	//  1. X-Admin-Key (shared secret) untuk sistem/petugas eksternal
+	//  2. JWT Supabase + email di ADMIN_EMAILS (fallback)
+	scanRaw := http.Handler(http.HandlerFunc(checkinHandler.Scan))
+	scanHandler := authMW(adminOnly(http.HandlerFunc(checkinHandler.Scan)))
+	if cfg.AdminAPIKey != "" {
+		scanHandler = middleware.AdminAPIKeyOr(cfg.AdminAPIKey, scanRaw, scanHandler)
+	}
+	mux.Handle("POST /api/v1/checkin/scan", scanHandler)
 
 	mux.Handle("GET /api/v1/points/me", authMW(http.HandlerFunc(pointsHandler.GetMyPoints)))
 

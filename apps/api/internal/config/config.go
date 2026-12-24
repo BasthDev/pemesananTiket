@@ -28,6 +28,12 @@ type Config struct {
 	// /api/v1/admin/* — coupon engine CRUD untuk integrasi web admin.
 	AdminEmails []string
 
+	// AdminAPIKey: shared secret untuk integrasi sistem eksternal
+	// (petugas/pelabuhan milik partner). Request dengan header
+	// X-Admin-Key yang cocok bypass JWT Supabase di endpoint check-in.
+	// Kosong = nonaktif.
+	AdminAPIKey string
+
 	// Firebase Cloud Messaging (push notification). Semua kosong = fitur
 	// nonaktif: endpoint device tetap jalan, pengiriman di-skip diam-diam.
 	// FIREBASE_PRIVATE_KEY diisi PEM service account (\n literal boleh).
@@ -69,6 +75,7 @@ func Load() *Config {
 		TestQRISMerchantID:   os.Getenv("TEST_QRIS_MERCHANT_ID"),
 		TestQRISMerchantNm:   os.Getenv("TEST_QRIS_MERCHANT_NAME"),
 		AdminEmails:          adminEmails,
+		AdminAPIKey:          os.Getenv("ADMIN_API_KEY"),
 		FirebaseProjectID:    os.Getenv("FIREBASE_PROJECT_ID"),
 		FirebaseClientEmail:  os.Getenv("FIREBASE_CLIENT_EMAIL"),
 		FirebasePrivateKey:   strings.ReplaceAll(os.Getenv("FIREBASE_PRIVATE_KEY"), `\n`, "\n"),

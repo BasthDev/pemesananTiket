@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"net/http"
 )
@@ -24,4 +26,25 @@ func AdminOnly(emails []string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// AdminAPIKeyOr membungkus endpoint admin dengan dua jalur auth:
+// request dengan header "X-Admin-Key" yang cocok (constant-time compare)
+// langsung ke handler — untuk integrasi sistem eksternal yang auth-nya
+// di luar Supabase. Request tanpa key yang cocok diteruskan ke fallback
+// (biasanya rantai authMW + AdminOnly seperti biasa).
+func AdminAPIKeyOr(key string, handler, fallback http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := r.Header.Get("X-Admin-Key")
+		if got != "" && subtle.ConstantTimeCompare([]byte(got), []byte(key)) == 1 {
+			ctx := context.WithValue(r.Context(), UserContextKey, AuthUser{
+				ID:    "external-admin",
+				Email: "admin-key",
+				Role:  "admin",
+			})
+			handler.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
+		fallback.ServeHTTP(w, r)
+	})
 }
