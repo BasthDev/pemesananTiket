@@ -231,10 +231,6 @@ export default function BookingDetailScreen() {
   })();
   const allLegsUsed =
     legStates.length > 0 && legStates.every((l) => l.state === 'used');
-  const ticketExpired =
-    legStates.length > 0 &&
-    legStates.some((l) => l.state === 'expired') &&
-    legStates.every((l) => l.state !== 'active');
   // Strip detail di bawah hero — sama seperti kartu riwayat, hanya leg
   // yang sudah dipakai / kedaluwarsa yang ditampilkan.
   const legInfos = legStates.filter((l) => l.state !== 'active');

@@ -80,28 +80,6 @@ function LegTicket({
         </View>
       </View>
 
-      {scannedAt ? (
-        <View style={styles.usedBanner}>
-          <Ionicons name="checkmark-circle" size={18} color={Colors.surfaceWhite} />
-          <View>
-            <Text style={styles.usedBannerTitle}>DIGUNAKAN</Text>
-            <Text style={styles.usedBannerSub}>
-              Tiket ini sudah diaktifkan saat check-in
-            </Text>
-          </View>
-        </View>
-      ) : expired ? (
-        <View style={styles.expiredBanner}>
-          <Ionicons name="alert-circle" size={18} color={Colors.surfaceWhite} />
-          <View>
-            <Text style={styles.expiredBannerTitle}>KADALUARSA</Text>
-            <Text style={styles.expiredBannerSub}>
-              Masa aktifasi telah lewat — tiket tidak dapat dipakai
-            </Text>
-          </View>
-        </View>
-      ) : null}
-
       <View style={[styles.qrWrap, (scannedAt || expired) && styles.qrWrapFaded]}>
         <QRCode
           value={qrValue}
@@ -109,6 +87,26 @@ function LegTicket({
           color={Colors.darkNavy}
           backgroundColor={Colors.surfaceWhite}
         />
+        {scannedAt || expired ? (
+          <View style={styles.qrStampLayer} pointerEvents="none">
+            <View
+              style={[
+                styles.qrStamp,
+                scannedAt ? styles.qrStampUsed : styles.qrStampExpired,
+                { transform: [{ rotate: scannedAt ? '-14deg' : '14deg' }] },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.qrStampText,
+                  { color: scannedAt ? Colors.success : Colors.error },
+                ]}
+              >
+                {scannedAt ? 'DIGUNAKAN' : 'KADALUARSA'}
+              </Text>
+            </View>
+          </View>
+        ) : null}
       </View>
 
       <Text style={styles.scanHint}>
@@ -367,48 +365,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: Spacing.sm,
   },
-  usedBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#16A34A',
-    borderRadius: Radius.md,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    marginBottom: Spacing.md,
-  },
-  usedBannerTitle: {
-    color: Colors.surfaceWhite,
-    fontSize: FontSize.lg,
-    fontWeight: FontWeight.semibold,
-    letterSpacing: 1,
-  },
-  usedBannerSub: {
-    color: 'rgba(255,255,255,0.85)',
-    fontSize: FontSize.xs,
-    marginTop: 1,
-  },
-  expiredBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: Colors.error,
-    borderRadius: Radius.md,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    marginBottom: Spacing.md,
-  },
-  expiredBannerTitle: {
-    color: Colors.surfaceWhite,
-    fontSize: FontSize.lg,
-    fontWeight: FontWeight.semibold,
-    letterSpacing: 1,
-  },
-  expiredBannerSub: {
-    color: 'rgba(255,255,255,0.85)',
-    fontSize: FontSize.xs,
-    marginTop: 1,
-  },
   legBadgeText: {
     color: Colors.surfaceWhite,
     fontSize: FontSize.sm,
@@ -420,6 +376,34 @@ const styles = StyleSheet.create({
   },
   qrWrapFaded: {
     opacity: 0.3,
+  },
+  qrStampLayer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1,
+  },
+  qrStamp: {
+    borderWidth: 3,
+    borderRadius: Radius.md,
+    paddingHorizontal: 18,
+    paddingVertical: 8,
+    backgroundColor: 'rgba(255,255,255,0.88)',
+  },
+  qrStampUsed: {
+    borderColor: Colors.success,
+  },
+  qrStampExpired: {
+    borderColor: Colors.error,
+  },
+  qrStampText: {
+    fontSize: FontSize.xl,
+    fontWeight: FontWeight.semibold,
+    letterSpacing: 2,
   },
   scanHint: {
     fontSize: FontSize.sm,
