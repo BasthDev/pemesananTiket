@@ -176,9 +176,10 @@ func legID(leg string) string {
 }
 
 // legWindow menghitung window validasi scan sebuah leg:
-//   validFrom = tanggal keberangkatan 00:00 WIB (tanggal pergi utk outbound,
-//   tanggal pulang utk return)
-//   expiry    = jam berangkat + checkinGrace
+//
+//	validFrom = tanggal keberangkatan 00:00 WIB (tanggal pergi utk outbound,
+//	tanggal pulang utk return)
+//	expiry    = jam berangkat + checkinGrace
 func (s *BookingService) legWindow(ctx context.Context, sailingID, depDateStr string) (time.Time, time.Time, error) {
 	sailing, err := s.trips.GetSailing(ctx, sailingID)
 	if err != nil {
