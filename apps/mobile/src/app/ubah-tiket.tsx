@@ -456,29 +456,34 @@ export default function UbahTiketScreen() {
                     : `Bayar ${formatIDR(Math.max(pendingAdj.difference, 0))} untuk menyelesaikan perubahan.`}
                 </Text>
               </View>
-              <View style={styles.pendingActions}>
-                {pendingAdj.difference > 0 ? (
-                  <Pressable
-                    onPress={resumePayment}
-                    style={[styles.pendingBtn, acting && styles.ctaDisabled]}
-                    disabled={acting}
-                  >
-                    {acting ? (
-                      <ActivityIndicator size="small" color={Colors.surfaceWhite} />
-                    ) : (
-                      <Text style={styles.pendingBtnText}>Bayar</Text>
-                    )}
-                  </Pressable>
-                ) : null}
+            </View>
+            <View style={styles.pendingRow}>
+              <Pressable
+                onPress={() => setShowCancelAdj(true)}
+                style={[styles.pendingGhostBtn, acting && styles.ctaDisabled]}
+                disabled={acting}
+              >
+                {acting ? (
+                  <ActivityIndicator size="small" color={Colors.textPrimary} />
+                ) : (
+                  <Text style={styles.pendingGhostText}>Batalkan</Text>
+                )}
+              </Pressable>
+              {pendingAdj.difference > 0 ? (
                 <Pressable
-                  onPress={() => setShowCancelAdj(true)}
-                  style={styles.pendingCancelBtn}
+                  onPress={resumePayment}
+                  style={[styles.pendingPayBtn, acting && styles.ctaDisabled]}
                   disabled={acting}
-                  hitSlop={6}
                 >
-                  <Text style={styles.pendingCancelText}>Batalkan</Text>
+                  {acting ? (
+                    <ActivityIndicator size="small" color={Colors.surfaceWhite} />
+                  ) : (
+                    <Text style={styles.pendingPayText}>
+                      {`Bayar ${formatIDR(Math.max(pendingAdj.difference, 0))}`}
+                    </Text>
+                  )}
                 </Pressable>
-              </View>
+              ) : null}
             </View>
           </FadeSlideIn>
         ) : null}
@@ -585,12 +590,20 @@ export default function UbahTiketScreen() {
                   <Pressable
                     key={c}
                     onPress={() => {
-                      setNewClass(c);
+                      // Kelas saat ini boleh dipilih balik → reset form.
+                      setNewClass(isCurrent ? null : c);
                       setQuote(null);
                     }}
                     style={[styles.classRow, selected && styles.classRowActive]}
-                    disabled={isCurrent}
                   >
+                    <View
+                      style={[
+                        styles.radio,
+                        selected && styles.radioActive,
+                      ]}
+                    >
+                      {selected ? <View style={styles.radioDot} /> : null}
+                    </View>
                     <View style={styles.classInfo}>
                       <Text style={[styles.className, isCurrent && styles.classNameMuted]}>{c}</Text>
                       {isCurrent ? <Text style={styles.classCurrent}>Kelas saat ini</Text> : null}
@@ -598,7 +611,6 @@ export default function UbahTiketScreen() {
                     <Text style={styles.classPrice}>
                       {price !== undefined ? formatIDR(price * booking.qty) : '-'}
                     </Text>
-                    {selected ? <Ionicons name="checkmark-circle" size={20} color={Colors.primary} /> : null}
                   </Pressable>
                 );
               })}
@@ -649,11 +661,11 @@ export default function UbahTiketScreen() {
           <View style={styles.ctaCol}>
             {quote ? (
               <Pressable
-                onPress={doQuote}
+                onPress={() => router.back()}
                 style={styles.secondaryBtn}
                 disabled={acting || quoting}
               >
-                <Text style={styles.secondaryBtnText}>Ubah Pilihan</Text>
+                <Text style={styles.secondaryBtnText}>Batal</Text>
               </Pressable>
             ) : null}
             <MorphingLoadingButton
@@ -831,13 +843,29 @@ const styles = StyleSheet.create({
   classRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 12,
     paddingVertical: 12,
     paddingHorizontal: 4,
     borderBottomWidth: 1,
     borderBottomColor: Colors.borderLight,
   },
   classRowActive: { backgroundColor: Colors.primarySoft, borderRadius: Radius.md },
+  radio: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: Colors.borderCard,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioActive: { borderColor: Colors.primary },
+  radioDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: Colors.primary,
+  },
   classInfo: { flex: 1 },
   className: { fontSize: FontSize.lg, fontWeight: FontWeight.semibold, color: Colors.darkNavy },
   classNameMuted: { color: Colors.textSecondary },
@@ -901,30 +929,37 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginTop: 2,
   },
-  pendingBtn: {
-    backgroundColor: Colors.primary,
-    borderRadius: Radius.md,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    minWidth: 84,
-    alignItems: 'center',
+  pendingRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 10,
   },
-  pendingBtnText: {
-    color: Colors.surfaceWhite,
-    fontSize: FontSize.md,
+  pendingGhostBtn: {
+    height: 52,
+    paddingHorizontal: 20,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+    backgroundColor: Colors.surfaceWhite,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pendingGhostText: {
+    color: Colors.textPrimary,
+    fontSize: FontSize.xl,
     fontWeight: FontWeight.semibold,
   },
-  pendingActions: {
-    alignItems: 'flex-end',
-    gap: 8,
+  pendingPayBtn: {
+    flex: 1,
+    height: 52,
+    borderRadius: Radius.md,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  pendingCancelBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  pendingCancelText: {
-    color: Colors.error,
-    fontSize: FontSize.sm,
+  pendingPayText: {
+    color: Colors.surfaceWhite,
+    fontSize: FontSize.lg,
     fontWeight: FontWeight.semibold,
   },
   webviewWrap: {

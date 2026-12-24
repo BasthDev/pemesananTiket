@@ -14,6 +14,7 @@ import { useAuth } from '../../lib/auth';
 import { useHeader } from '../../lib/header';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../../lib/theme';
 import { formatIDR } from '../../lib/trips';
+import { isLegWindowPassed } from '../../lib/checkinWindow';
 import {
   BOOKING_STATUS_META,
   bookingDisplayStatus,
@@ -108,6 +109,12 @@ const CHANGE_TYPE_LABEL: Record<string, string> = {
   refund: 'Refund',
 };
 
+const LEG_STATE_META = {
+  used: { icon: 'checkmark-circle', color: Colors.success, text: 'telah digunakan' },
+  expired: { icon: 'alert-circle', color: Colors.error, text: 'telah kadaluarsa' },
+  active: { icon: 'time-outline', color: Colors.textSecondary, text: 'masih berlaku' },
+} as const;
+
 function formatDateTime(iso: string | null): string {
   if (!iso) return '-';
   const d = new Date(iso);
@@ -185,6 +192,53 @@ export default function BookingDetailScreen() {
   const meta = displayStatus ? BOOKING_STATUS_META[displayStatus] : null;
   const holdExpired = booking ? isHoldExpired(booking, now) : false;
 
+  // Status pemakaian tiket paid per leg: scanned → dipakai; window
+  // aktifasi lewat & belum discan → kedaluwarsa; sisanya masih berlaku.
+  const legStates = (() => {
+    if (!booking || booking.status !== 'paid') return [] as const;
+    const legs = [
+      {
+        label: 'pergi',
+        scanned: !!booking.outbound_scanned_at,
+        expired: isLegWindowPassed(
+          booking.departure_date,
+          sailing?.depart,
+          now,
+        ),
+      },
+      ...(booking.return_departure_date
+        ? [
+            {
+              label: 'pulang',
+              scanned: !!booking.return_scanned_at,
+              expired: isLegWindowPassed(
+                booking.return_departure_date,
+                retSailing?.depart,
+                now,
+              ),
+            },
+          ]
+        : []),
+    ];
+    return legs.map((l) => ({
+      label: l.label,
+      state: l.scanned
+        ? ('used' as const)
+        : l.expired
+          ? ('expired' as const)
+          : ('active' as const),
+    }));
+  })();
+  const allLegsUsed =
+    legStates.length > 0 && legStates.every((l) => l.state === 'used');
+  const ticketExpired =
+    legStates.length > 0 &&
+    legStates.some((l) => l.state === 'expired') &&
+    legStates.every((l) => l.state !== 'active');
+  // Strip detail di bawah hero — sama seperti kartu riwayat, hanya leg
+  // yang sudah dipakai / kedaluwarsa yang ditampilkan.
+  const legInfos = legStates.filter((l) => l.state !== 'active');
+
   const handlePay = () => {
     if (!booking || acting) return;
     prewarmPayment(booking.id);
@@ -233,23 +287,41 @@ export default function BookingDetailScreen() {
         <FadeSlideIn beginY={14}>
           <View style={styles.statusCard}>
             <View style={styles.statusTopRow}>
-              <View style={[styles.badge, { backgroundColor: meta.bg }]}>
-                <Text style={[styles.badgeText, { color: meta.color }]}>
-                  {meta.label}
-                </Text>
-              </View>
               {displayStatus === 'held' ? (
-                <Text
-                  style={[
-                    styles.countdown,
-                    holdExpired && styles.countdownExpired,
-                  ]}
-                >
-                  {holdExpired
-                    ? 'Waktu habis'
-                    : `Sisa waktu ${formatTimeLeft(booking.payment_expires_at, now)}`}
-                </Text>
+                <View style={[styles.badge, { backgroundColor: meta.bg }]}>
+                  <Text style={[styles.badgeText, { color: meta.color }]}>
+                    {meta.label}
+                  </Text>
+                </View>
               ) : null}
+              <View style={styles.statusTopRight}>
+                {displayStatus === 'held' ? (
+                  <Text
+                    style={[
+                      styles.countdown,
+                      holdExpired && styles.countdownExpired,
+                    ]}
+                  >
+                    {holdExpired
+                      ? 'Waktu habis'
+                      : `Sisa waktu ${formatTimeLeft(booking.payment_expires_at, now)}`}
+                  </Text>
+                ) : null}
+                {allLegsUsed ? (
+                  <View style={[styles.badge, { backgroundColor: Colors.successSoft }]}>
+                    <Text style={[styles.badgeText, { color: Colors.success }]}>
+                      Digunakan
+                    </Text>
+                  </View>
+                ) : null}
+                {displayStatus !== 'held' ? (
+                  <View style={[styles.badge, { backgroundColor: meta.bg }]}>
+                    <Text style={[styles.badgeText, { color: meta.color }]}>
+                      {meta.label}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
             </View>
             <Text style={styles.routeTitle}>
               {route ? `${route.from} → ${route.to}` : booking.route_id}
@@ -286,6 +358,21 @@ export default function BookingDetailScreen() {
               ) : null}
             </View>
           </View>
+          {legInfos.length > 0 ? (
+            <View style={styles.legStrip}>
+              {legInfos.map((l, i) => {
+                const m = LEG_STATE_META[l.state];
+                return (
+                  <View key={i} style={styles.legStripLine}>
+                    <Ionicons name={m.icon} size={15} color={m.color} />
+                    <Text style={[styles.legStripText, { color: m.color }]}>
+                      E-tiket {l.label} {m.text}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
         </FadeSlideIn>
 
         {openAdj ? (
@@ -534,6 +621,7 @@ export default function BookingDetailScreen() {
         scheduleLabel={sailing ? `${sailing.depart} – ${sailing.arrive}` : undefined}
         operatorLabel={sailing?.carrier}
         durationLabel={sailing?.duration}
+        departTime={sailing?.depart}
         returnRouteName={
           route ? `${route.to} → ${route.from}` : undefined
         }
@@ -542,6 +630,7 @@ export default function BookingDetailScreen() {
         }
         returnOperatorLabel={retSailing?.carrier}
         returnDurationLabel={retSailing?.duration}
+        returnDepartTime={retSailing?.depart}
         onClose={() => setShowETicket(false)}
       />
 
@@ -618,6 +707,31 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.borderCard,
     padding: Spacing.lg,
+    zIndex: 1,
+  },
+  legStrip: {
+    marginTop: -14,
+    marginHorizontal: 10,
+    zIndex: 0,
+    backgroundColor: Colors.surfaceWhite,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+    borderTopWidth: 0,
+    borderBottomLeftRadius: Radius.xl,
+    borderBottomRightRadius: Radius.xl,
+    paddingHorizontal: 14,
+    paddingTop: 20,
+    paddingBottom: 12,
+    gap: 6,
+  },
+  legStripLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  legStripText: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.medium,
   },
   statusTopRow: {
     flexDirection: 'row',
@@ -625,6 +739,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
     marginBottom: 12,
+  },
+  statusTopRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 1,
+    marginLeft: 'auto',
   },
   countdown: {
     fontSize: FontSize.sm,

@@ -375,6 +375,12 @@ export default function PesanScreen() {
     }
     return list.length > 0 ? list : ['Ekonomi'];
   }, [depSchedule, retSchedule, route, reverseRoute, routes]);
+  // Kelas efektif: kalau pilihan user tidak ada di opsi (ganti rute/jadwal),
+  // fallback ke opsi pertama — tanpa effect setState. Harus dideklarasikan
+  // SEBELUM unitPrice/legTotal di bawah (const TDZ).
+  const activeClass = classOptions.includes(cabinClass)
+    ? cabinClass
+    : (classOptions[0] ?? '');
   const totalPax = adults.length + kids.length;
   const unitPrice = (s: SailingSlot | null) =>
     s ? s.class_prices?.[activeClass] || s.price : 0;
@@ -450,11 +456,19 @@ export default function PesanScreen() {
     }
   }, []);
 
-  // Kelas efektif: kalau pilihan user tidak ada di opsi (ganti rute/jadwal),
-  // fallback ke opsi pertama — tanpa effect setState.
-  const activeClass = classOptions.includes(cabinClass)
-    ? cabinClass
-    : (classOptions[0] ?? '');
+  // Harga per kelas ditampilkan di chip — total kedua leg per penumpang,
+  // supaya perbedaan harga antar kelas terlihat sebelum dipilih.
+  const classPriceLabel = (c: string): string | undefined => {
+    const legs = [depSchedule, retDate ? retSchedule : null].filter(
+      (s): s is SailingSlot => s !== null,
+    );
+    if (legs.length === 0) return undefined;
+    const sum = legs.reduce(
+      (t, s) => t + (s.class_prices?.[c] || s.price),
+      0,
+    );
+    return `${formatIDR(sum)} / pax`;
+  };
 
   // Kupon dipilih di halaman "Kupon Saya" → bawa ke sini dan auto-apply:
   // kelas ikut disesuaikan agar redemption langsung valid saat hold.
@@ -830,6 +844,7 @@ export default function PesanScreen() {
                 <Chip
                   key={c}
                   label={c}
+                  sub={classPriceLabel(c)}
                   active={activeClass === c}
                   onPress={() => {
                     // Kupon terikat ke satu kelas — ganti kelas berarti

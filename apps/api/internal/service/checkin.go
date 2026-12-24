@@ -17,8 +17,9 @@ import (
 const bookingCodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 // checkinGrace: tiket masih bisa discan sampai jam keberangkatan + toleransi
-// (kapal bisa delay). Lewat itu → leg dianggap expired untuk scan.
-const checkinGrace = time.Hour
+// delay kapal (delay grup/asik bisa 1-2 jam). 2 jam menutup kasus delay
+// tipikal tanpa membuka window terlalu lama.
+const checkinGrace = 2 * time.Hour
 
 func newBookingCode() (string, error) {
 	buf := make([]byte, 6)
@@ -36,7 +37,7 @@ func newBookingCode() (string, error) {
 // ScanLeg adalah kaki perjalanan yang discan: "outbound" | "return".
 type ScanResult struct {
 	OK          bool               `json:"ok"`
-	Reason      string             `json:"reason"` // ok|already_used|expired|not_paid|not_found|invalid_leg
+	Reason      string             `json:"reason"` // ok|preview|already_used|expired|not_yet_valid|not_paid|not_found|invalid_leg
 	Message     string             `json:"message"`
 	Leg         string             `json:"leg,omitempty"`
 	Code        string             `json:"code,omitempty"`
@@ -48,7 +49,9 @@ type ScanResult struct {
 	Departure   string             `json:"departure,omitempty"` // "YYYY-MM-DD HH:MM"
 	Arrive      string             `json:"arrive,omitempty"`
 	ExpiresAt   *time.Time         `json:"expires_at,omitempty"`
+	ValidFrom   *time.Time         `json:"valid_from,omitempty"`
 	ScannedAt   *time.Time         `json:"scanned_at,omitempty"`
+	Preview     bool               `json:"preview,omitempty"`
 	Passengers  []domain.Passenger `json:"passengers,omitempty"`
 	BookingID   string             `json:"booking_id,omitempty"`
 	TripType    string             `json:"trip_type,omitempty"`
@@ -60,7 +63,10 @@ type ScanResult struct {
 //   - "NYX-XXXXXX-OUT"        → leg outbound eksplisit
 //   - "NYX-XXXXXX-RET"        → leg return
 //   - "<uuid>" / "<uuid>:outbound|:return" → kompatibel tiket lama
-func (s *BookingService) ScanTicket(ctx context.Context, raw string) (*ScanResult, error) {
+//
+// dryRun=true menjalankan semua validasi tapi TIDAK men-stamp scanned_at —
+// dipakai admin untuk preview data tiket sebelum menekan "Aktifkan".
+func (s *BookingService) ScanTicket(ctx context.Context, raw string, dryRun bool) (*ScanResult, error) {
 	code, leg, err := parseTicketPayload(raw)
 	if err != nil {
 		return nil, err
@@ -114,15 +120,34 @@ func (s *BookingService) ScanTicket(ctx context.Context, raw string) (*ScanResul
 		return res, populateLeg(res, s, ctx, b, leg, sailingID, depDateStr)
 	}
 
-	// Cek expiry: sekarang harus <= keberangkatan + grace.
-	expiry, err := s.legExpiry(ctx, sailingID, depDateStr)
+	// Window validasi leg: mulai tanggal keberangkatan (00:00 WIB) sampai
+	// jam berangkat + grace. Outbound pakai tanggal pergi, return pakai
+	// tanggal pulang — tiket besok tidak bisa diaktifkan hari ini.
+	validFrom, expiry, err := s.legWindow(ctx, sailingID, depDateStr)
 	if err != nil {
 		return nil, err
 	}
 	res.ExpiresAt = &expiry
-	if time.Now().After(expiry) {
+	res.ValidFrom = &validFrom
+	now := time.Now()
+	if now.Before(validFrom) {
+		res.Reason = "not_yet_valid"
+		res.Message = fmt.Sprintf("Tiket belum berlaku — aktifasi dibuka %s", validFrom.Format("2 Jan 2006 15:04"))
+		return res, populateLeg(res, s, ctx, b, leg, sailingID, depDateStr)
+	}
+	if now.After(expiry) {
 		res.Reason = "expired"
 		res.Message = "Tiket leg ini SUDAH kadaluarsa (lewat jadwal keberangkatan)"
+		return res, populateLeg(res, s, ctx, b, leg, sailingID, depDateStr)
+	}
+
+	// Preview (dry run): semua cek sudah lolos — kembalikan data tanpa
+	// men-stamp. Admin menekan "Aktifkan" → panggil lagi tanpa dry_run.
+	if dryRun {
+		res.OK = true
+		res.Reason = "preview"
+		res.Preview = true
+		res.Message = "Data tiket valid — konfirmasi untuk mengaktifkan"
 		return res, populateLeg(res, s, ctx, b, leg, sailingID, depDateStr)
 	}
 
@@ -150,27 +175,31 @@ func legID(leg string) string {
 	return "PERGI"
 }
 
-// legExpiry menghitung batas scan: tanggal + jam berangkat (WIB) + grace.
-func (s *BookingService) legExpiry(ctx context.Context, sailingID, depDateStr string) (time.Time, error) {
+// legWindow menghitung window validasi scan sebuah leg:
+//   validFrom = tanggal keberangkatan 00:00 WIB (tanggal pergi utk outbound,
+//   tanggal pulang utk return)
+//   expiry    = jam berangkat + checkinGrace
+func (s *BookingService) legWindow(ctx context.Context, sailingID, depDateStr string) (time.Time, time.Time, error) {
 	sailing, err := s.trips.GetSailing(ctx, sailingID)
 	if err != nil {
-		return time.Time{}, err
+		return time.Time{}, time.Time{}, err
 	}
 	depDate, err := time.Parse("2006-01-02", depDateStr)
 	if err != nil {
-		return time.Time{}, err
+		return time.Time{}, time.Time{}, err
 	}
 	if len(sailing.DepartTime) < 5 {
-		return time.Time{}, ErrInvalidInput
+		return time.Time{}, time.Time{}, ErrInvalidInput
 	}
 	tm, err := time.Parse("15:04", sailing.DepartTime[:5])
 	if err != nil {
-		return time.Time{}, err
+		return time.Time{}, time.Time{}, err
 	}
 	loc := jakartaLoc()
+	start := time.Date(depDate.Year(), depDate.Month(), depDate.Day(), 0, 0, 0, 0, loc)
 	dep := time.Date(depDate.Year(), depDate.Month(), depDate.Day(),
 		tm.Hour(), tm.Minute(), 0, 0, loc)
-	return dep.Add(checkinGrace), nil
+	return start, dep.Add(checkinGrace), nil
 }
 
 // populateLeg mengisi detail rute/jadwal/penumpang untuk layar petugas.

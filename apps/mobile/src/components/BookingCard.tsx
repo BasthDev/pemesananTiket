@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, FontSize, FontWeight, Radius } from '../lib/theme';
 import { formatIDR } from '../lib/trips';
+import { isDepartureDayPast, isLegWindowPassed } from '../lib/checkinWindow';
 import type { Booking } from '../services/booking.service';
 
 export const BOOKING_STATUS_META: Record<
@@ -30,6 +31,8 @@ export function formatBookingDate(iso: string): string {
 interface Props {
   booking: Booking;
   routeName?: string;
+  // sailing_id → "HH:MM" jam berangkat, untuk hitung window aktifasi leg.
+  departures?: Record<string, string>;
   onPress?: () => void;
 }
 
@@ -55,6 +58,7 @@ export function bookingDisplayStatus(b: Booking, now = Date.now()): Booking['sta
 export default function BookingCard({
   booking: b,
   routeName,
+  departures,
   now,
   onPress,
 }: Props & { now: number }) {
@@ -63,10 +67,56 @@ export default function BookingCard({
   const meta = BOOKING_STATUS_META[displayStatus];
   const isHeld = displayStatus === 'held';
 
+  // Status tiap leg e-tiket untuk tiket paid — dipakai strip detail di
+  // bawah card. Leg yang masih aktif tidak ditampilkan supaya ringkas.
+  type LegState = 'used' | 'expired' | 'active';
+  const legState = (
+    dateISO: string,
+    sailingId: string | null,
+    scannedAt: string | null,
+  ): LegState => {
+    if (scannedAt) return 'used';
+    const dep = sailingId ? departures?.[sailingId] : undefined;
+    if (isLegWindowPassed(dateISO, dep, currentNow)) return 'expired';
+    // Sailing tidak ditemukan (dihapus/nonaktif) → fallback tanggal saja.
+    if (dep === undefined && isDepartureDayPast(dateISO, currentNow)) {
+      return 'expired';
+    }
+    return 'active';
+  };
+  const paid = b.status === 'paid';
+  const legInfos: { label: string; state: LegState }[] = paid
+    ? [
+        {
+          label: 'pergi',
+          state: legState(b.departure_date, b.sailing_id, b.outbound_scanned_at),
+        },
+        ...(b.return_departure_date && b.return_sailing_id
+          ? [
+              {
+                label: 'pulang',
+                state: legState(
+                  b.return_departure_date,
+                  b.return_sailing_id,
+                  b.return_scanned_at,
+                ),
+              },
+            ]
+          : []),
+      ].filter((l) => l.state !== 'active')
+    : [];
+
   const bookingCode = b.id.slice(0, 8).toUpperCase();
   const tripLabel = b.trip_type === 'roundtrip' ? ' • PP' : '';
 
+  const LEG_META: Record<LegState, { icon: keyof typeof Ionicons.glyphMap; color: string; text: string }> = {
+    used: { icon: 'checkmark-circle', color: Colors.success, text: 'telah digunakan' },
+    expired: { icon: 'alert-circle', color: Colors.error, text: 'telah kadaluarsa' },
+    active: { icon: 'time-outline', color: Colors.textSecondary, text: 'masih berlaku' },
+  };
+
   return (
+    <View>
     <Pressable style={styles.card} onPress={onPress} disabled={!onPress}>
       <View style={styles.metaBar}>
         <Text style={styles.bookingCode}>#{b.code || bookingCode}</Text>
@@ -118,6 +168,22 @@ export default function BookingCard({
         ) : null}
       </View>
     </Pressable>
+    {legInfos.length > 0 ? (
+      <View style={styles.legCard}>
+        {legInfos.map((l, i) => {
+          const m = LEG_META[l.state];
+          return (
+            <View key={i} style={styles.legLine}>
+              <Ionicons name={m.icon} size={15} color={m.color} />
+              <Text style={[styles.legText, { color: m.color }]}>
+                E-tiket {l.label} {m.text}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+    ) : null}
+    </View>
   );
 }
 
@@ -128,6 +194,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.borderCard,
     padding: 16,
+    zIndex: 1,
   },
   metaBar: {
     flexDirection: 'row',
@@ -208,5 +275,29 @@ const styles = StyleSheet.create({
     fontSize: FontSize.sm,
     color: Colors.textSecondary,
     marginTop: 2,
+  },
+  legCard: {
+    marginTop: -14,
+    marginHorizontal: 10,
+    zIndex: 0,
+    backgroundColor: Colors.surfaceWhite,
+    borderWidth: 1,
+    borderColor: Colors.borderCard,
+    borderTopWidth: 0,
+    borderBottomLeftRadius: Radius.xl,
+    borderBottomRightRadius: Radius.xl,
+    paddingHorizontal: 14,
+    paddingTop: 20,
+    paddingBottom: 12,
+    gap: 6,
+  },
+  legLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  legText: {
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.medium,
   },
 });

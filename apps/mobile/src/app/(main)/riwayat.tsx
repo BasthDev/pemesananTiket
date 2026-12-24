@@ -42,6 +42,7 @@ export default function RiwayatScreen() {
 
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [routeNames, setRouteNames] = useState<Record<string, string>>({});
+  const [departures, setDepartures] = useState<Record<string, string>>({});
   const [refreshing, setRefreshing] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const isFocused = useIsFocused();
@@ -55,6 +56,11 @@ export default function RiwayatScreen() {
       setBookings(res.bookings);
       setRouteNames(
         Object.fromEntries(routes.map((r) => [r.id, `${r.from} → ${r.to}`])),
+      );
+      setDepartures(
+        Object.fromEntries(
+          routes.flatMap((r) => r.schedules.map((s) => [s.id, s.depart])),
+        ),
       );
     } catch {
       setBookings((prev) => prev ?? []);
@@ -141,6 +147,7 @@ export default function RiwayatScreen() {
                 booking={b}
                 now={now}
                 routeName={routeNames[b.route_id]}
+                departures={departures}
                 onPress={() =>
                   router.push({ pathname: '/booking/[id]', params: { id: b.id } })
                 }

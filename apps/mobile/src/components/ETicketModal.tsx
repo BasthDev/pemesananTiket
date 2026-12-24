@@ -5,6 +5,7 @@ import QRCode from 'react-native-qrcode-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '../lib/theme';
 import { formatIDR } from '../lib/trips';
+import { isLegWindowPassed } from '../lib/checkinWindow';
 import FadeSlideIn from './FadeSlideIn';
 import type { Booking } from '../services/booking.service';
 
@@ -15,10 +16,12 @@ interface Props {
   scheduleLabel?: string;
   operatorLabel?: string;
   durationLabel?: string;
+  departTime?: string;
   returnRouteName?: string;
   returnScheduleLabel?: string;
   returnOperatorLabel?: string;
   returnDurationLabel?: string;
+  returnDepartTime?: string;
   onClose: () => void;
 }
 
@@ -41,6 +44,7 @@ interface LegTicketProps {
   routeName?: string;
   fallbackRouteId: string;
   dateISO: string;
+  departTime?: string;
   scheduleLabel?: string;
   operatorLabel?: string;
   durationLabel?: string;
@@ -56,12 +60,17 @@ function LegTicket({
   routeName,
   fallbackRouteId,
   dateISO,
+  departTime,
   scheduleLabel,
   operatorLabel,
   durationLabel,
   booking,
   showTotal,
 }: LegTicketProps) {
+  const expired =
+    booking.status === 'paid' &&
+    !scannedAt &&
+    isLegWindowPassed(dateISO, departTime);
   return (
     <View style={styles.ticket}>
       <View style={styles.legBadgeRow}>
@@ -69,15 +78,31 @@ function LegTicket({
           <Ionicons name="boat" size={12} color={Colors.surfaceWhite} />
           <Text style={styles.legBadgeText}>{legLabel}</Text>
         </View>
-        {scannedAt ? (
-          <View style={styles.usedBadge}>
-            <Ionicons name="checkmark-circle" size={13} color={Colors.surfaceWhite} />
-            <Text style={styles.usedBadgeText}>Sudah Dipakai</Text>
-          </View>
-        ) : null}
       </View>
 
-      <View style={styles.qrWrap}>
+      {scannedAt ? (
+        <View style={styles.usedBanner}>
+          <Ionicons name="checkmark-circle" size={18} color={Colors.surfaceWhite} />
+          <View>
+            <Text style={styles.usedBannerTitle}>DIGUNAKAN</Text>
+            <Text style={styles.usedBannerSub}>
+              Tiket ini sudah diaktifkan saat check-in
+            </Text>
+          </View>
+        </View>
+      ) : expired ? (
+        <View style={styles.expiredBanner}>
+          <Ionicons name="alert-circle" size={18} color={Colors.surfaceWhite} />
+          <View>
+            <Text style={styles.expiredBannerTitle}>KADALUARSA</Text>
+            <Text style={styles.expiredBannerSub}>
+              Masa aktifasi telah lewat — tiket tidak dapat dipakai
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
+      <View style={[styles.qrWrap, (scannedAt || expired) && styles.qrWrapFaded]}>
         <QRCode
           value={qrValue}
           size={200}
@@ -171,10 +196,12 @@ export default function ETicketModal({
   scheduleLabel,
   operatorLabel,
   durationLabel,
+  departTime,
   returnRouteName,
   returnScheduleLabel,
   returnOperatorLabel,
   returnDurationLabel,
+  returnDepartTime,
   onClose,
 }: Props) {
   if (!booking) return null;
@@ -212,6 +239,7 @@ export default function ETicketModal({
                   routeName={routeName}
                   fallbackRouteId={booking.route_id}
                   dateISO={booking.departure_date}
+                  departTime={departTime}
                   scheduleLabel={scheduleLabel}
                   operatorLabel={operatorLabel}
                   durationLabel={durationLabel}
@@ -231,6 +259,7 @@ export default function ETicketModal({
                     routeName={returnRouteName}
                     fallbackRouteId={booking.route_id}
                     dateISO={booking.return_departure_date ?? booking.departure_date}
+                    departTime={returnDepartTime}
                     scheduleLabel={returnScheduleLabel}
                     operatorLabel={returnOperatorLabel}
                     durationLabel={returnDurationLabel}
@@ -250,6 +279,7 @@ export default function ETicketModal({
                 routeName={routeName}
                 fallbackRouteId={booking.route_id}
                 dateISO={booking.departure_date}
+                departTime={departTime}
                 scheduleLabel={scheduleLabel}
                 operatorLabel={operatorLabel}
                 durationLabel={durationLabel}
@@ -337,19 +367,47 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: Spacing.sm,
   },
-  usedBadge: {
+  usedBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 10,
     backgroundColor: '#16A34A',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: Radius.pill,
+    borderRadius: Radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: Spacing.md,
   },
-  usedBadgeText: {
+  usedBannerTitle: {
     color: Colors.surfaceWhite,
-    fontSize: FontSize.sm,
+    fontSize: FontSize.lg,
     fontWeight: FontWeight.semibold,
+    letterSpacing: 1,
+  },
+  usedBannerSub: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: FontSize.xs,
+    marginTop: 1,
+  },
+  expiredBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Colors.error,
+    borderRadius: Radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: Spacing.md,
+  },
+  expiredBannerTitle: {
+    color: Colors.surfaceWhite,
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.semibold,
+    letterSpacing: 1,
+  },
+  expiredBannerSub: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: FontSize.xs,
+    marginTop: 1,
   },
   legBadgeText: {
     color: Colors.surfaceWhite,
@@ -359,6 +417,9 @@ const styles = StyleSheet.create({
   qrWrap: {
     alignItems: 'center',
     paddingVertical: Spacing.md,
+  },
+  qrWrapFaded: {
+    opacity: 0.3,
   },
   scanHint: {
     fontSize: FontSize.sm,

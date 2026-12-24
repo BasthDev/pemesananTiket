@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>NYX Check-in Admin</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #0b1f3a; color: #e8eef7; min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  .wrap { width: 100%; max-width: 480px; padding: 20px 16px 48px; }
+  header { text-align: center; margin: 12px 0 20px; }
+  header h1 { font-size: 22px; letter-spacing: .5px; }
+  header p { font-size: 12px; color: #8fa8c8; margin-top: 4px; }
+  .card {
+    background: #12294a; border: 1px solid #1f3d66; border-radius: 14px;
+    padding: 18px; margin-bottom: 14px;
+  }
+  label { display: block; font-size: 12px; color: #8fa8c8; margin-bottom: 6px; text-transform: uppercase; letter-spacing: .5px; }
+  input[type=email], input[type=password], input[type=text] {
+    width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid #2a4a77;
+    background: #0d2140; color: #e8eef7; font-size: 16px; outline: none;
+  }
+  input:focus { border-color: #3d7dd8; }
+  button {
+    width: 100%; padding: 14px; border: none; border-radius: 10px;
+    font-size: 15px; font-weight: 700; cursor: pointer; margin-top: 12px;
+  }
+  .btn-primary { background: #2f8fdd; color: #fff; }
+  .btn-primary:active { background: #2573b8; }
+  .btn-success { background: #1f9d63; color: #fff; }
+  .btn-success:active { background: #187a4d; }
+  .btn-ghost { background: transparent; color: #8fa8c8; border: 1px solid #2a4a77; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  #videoWrap { display: none; position: relative; border-radius: 14px; overflow: hidden; margin-bottom: 14px; background: #000; }
+  video { width: 100%; display: block; }
+  #camStatus { position: absolute; bottom: 8px; left: 0; right: 0; text-align: center; font-size: 12px; color: #fff; background: rgba(0,0,0,.5); padding: 6px; }
+  .result-banner {
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; font-size: 15px; font-weight: 700; text-align: center;
+  }
+  .b-ok      { background: #123a26; color: #5ee0a0; border: 1px solid #1f9d63; }
+  .b-preview { background: #123a5e; color: #6cc3ff; border: 1px solid #2f8fdd; }
+  .b-warn    { background: #3a2f12; color: #ffd166; border: 1px solid #c9a227; }
+  .b-error   { background: #3a1a1a; color: #ff9d9d; border: 1px solid #c24a4a; }
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .info-item { background: #0d2140; border-radius: 10px; padding: 10px 12px; }
+  .info-item.full { grid-column: 1 / -1; }
+  .info-item .k { font-size: 11px; color: #8fa8c8; text-transform: uppercase; letter-spacing: .4px; }
+  .info-item .v { font-size: 15px; font-weight: 600; margin-top: 3px; word-break: break-word; }
+  .passenger { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #1f3d66; font-size: 14px; }
+  .passenger:last-child { border-bottom: none; }
+  .passenger .cls { color: #8fa8c8; font-size: 12px; }
+  .hidden { display: none !important; }
+  .userbar { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: #8fa8c8; margin-bottom: 14px; }
+  .err { color: #ff9d9d; font-size: 13px; margin-top: 8px; min-height: 18px; }
+  .scan-history { font-size: 12px; color: #5f7ba3; margin-top: 16px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🚢 NYX Check-in</h1>
+    <p>Scan QR e-tiket penumpang</p>
+  </header>
+
+  <!-- LOGIN -->
+  <div class="card" id="loginCard">
+    <label>Email admin</label>
+    <input type="email" id="email" autocomplete="username" placeholder="admin@email.com">
+    <label style="margin-top:12px">Password</label>
+    <input type="password" id="password" autocomplete="current-password" placeholder="••••••••">
+    <div class="err" id="loginErr"></div>
+    <button class="btn-primary" id="loginBtn">Masuk</button>
+  </div>
+
+  <!-- SCANNER (setelah login) -->
+  <div id="scannerUI" class="hidden">
+    <div class="userbar">
+      <span id="userEmail"></span>
+      <button class="btn-ghost" style="width:auto;margin:0;padding:8px 14px;font-size:13px" id="logoutBtn">Keluar</button>
+    </div>
+
+    <div id="videoWrap">
+      <video id="video" playsinline muted></video>
+      <div id="camStatus">Arahkan kamera ke QR code…</div>
+    </div>
+
+    <div class="card">
+      <button class="btn-primary" id="camBtn">📷 Buka Kamera</button>
+      <div style="text-align:center;color:#5f7ba3;font-size:12px;margin:10px 0">— atau input manual —</div>
+      <label>Kode / payload QR</label>
+      <input type="text" id="qrInput" placeholder="NYX-XXXXXX-OUT / NYX-XXXXXX-RET" autocapitalize="characters">
+      <div class="err" id="scanErr"></div>
+      <button class="btn-primary" id="manualBtn">Cek Tiket</button>
+    </div>
+
+    <div id="resultArea"></div>
+    <div class="scan-history" id="history"></div>
+  </div>
+</div>
+
+<script>
+const SUPABASE_URL = 'https://ngijvoaaxuaswgvvcxpg.supabase.co';
+const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5naWp2b2FheHVhc3dndnZjeHBnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3NjM1MjcsImV4cCI6MjExMzMzOTUyN30.nCGdwFwivDr2E5hcY7CQyOfEzPYcUeKYHzdW0onJSBU';
+const API = 'https://api.basthstudio.my.id/api/v1';
+
+let token = localStorage.getItem('nyx_admin_token') || '';
+let lastPayload = '';
+let stream = null, scanning = false, lastScan = 0;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ---------- AUTH ----------
+$('loginBtn').onclick = async () => {
+  $('loginErr').textContent = '';
+  const email = $('email').value.trim(), password = $('password').value;
+  if (!email || !password) { $('loginErr').textContent = 'Email & password wajib diisi'; return; }
+  $('loginBtn').disabled = true; $('loginBtn').textContent = 'Memproses…';
+  try {
+    const r = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: { 'apikey': SUPABASE_ANON, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.access_token) throw new Error(d.error_description || d.msg || 'Login gagal');
+    token = d.access_token;
+    localStorage.setItem('nyx_admin_token', token);
+    localStorage.setItem('nyx_admin_email', d.user?.email || email);
+    showScanner();
+  } catch (e) {
+    $('loginErr').textContent = e.message;
+  } finally {
+    $('loginBtn').disabled = false; $('loginBtn').textContent = 'Masuk';
+  }
+};
+
+$('logoutBtn').onclick = () => {
+  token = ''; localStorage.removeItem('nyx_admin_token'); localStorage.removeItem('nyx_admin_email');
+  stopCamera();
+  $('scannerUI').classList.add('hidden');
+  $('loginCard').classList.remove('hidden');
+};
+
+function showScanner() {
+  $('loginCard').classList.add('hidden');
+  $('scannerUI').classList.remove('hidden');
+  $('userEmail').textContent = localStorage.getItem('nyx_admin_email') || '';
+}
+
+// ---------- SCAN ----------
+async function scanQR(payload, dryRun) {
+  const r = await fetch(`${API}/checkin/scan`, {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ qr: payload, dry_run: dryRun }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 || r.status === 403) {
+    token = ''; localStorage.removeItem('nyx_admin_token');
+    alert('Sesi berakhir / bukan admin. Silakan login ulang.');
+    location.reload();
+    return null;
+  }
+  return d;
+}
+
+const REASON_STYLE = {
+  ok: 'b-ok', preview: 'b-preview',
+  already_used: 'b-error', expired: 'b-error', not_yet_valid: 'b-warn',
+  not_paid: 'b-warn', not_found: 'b-error', invalid_leg: 'b-error',
+};
+
+function fmtDT(s) {
+  if (!s) return '—';
+  // "YYYY-MM-DD HH:MM" atau ISO
+  const m = String(s).match(/(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}`;
+  return s;
+}
+
+function fmtT(t) {
+  if (!t) return '—';
+  const d = new Date(t);
+  return isNaN(d) ? t : d.toLocaleString('id-ID', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' });
+}
+
+function renderResult(d) {
+  const reason = d.reason || 'error';
+  const style = REASON_STYLE[reason] || 'b-error';
+  const icon = { ok:'✅', preview:'👁', already_used:'⚠️', expired:'⏰', not_yet_valid:'🕐', not_paid:'💳', not_found:'❓', invalid_leg:'↩️' }[reason] || '❌';
+
+  let html = `<div class="result-banner ${style}">${icon} ${esc(d.message || reason)}</div>`;
+
+  if (d.booking_id || d.code) {
+    html += `<div class="card"><div class="info-grid">
+      <div class="info-item"><div class="k">Kode Tiket</div><div class="v">${esc(d.booking_code || d.code)}</div></div>
+      <div class="info-item"><div class="k">Leg</div><div class="v">${d.leg === 'return' ? 'PULANG ↩️' : 'PERGI 🚢'}${d.trip_type ? ' · ' + esc(d.trip_type) : ''}</div></div>
+      <div class="info-item"><div class="k">Rute</div><div class="v">${esc(d.route_from || '—')} → ${esc(d.route_to || '—')}</div></div>
+      <div class="info-item"><div class="k">Kelas / Qty</div><div class="v">${esc(d.class || '—')} · ${d.qty ?? '—'}</div></div>
+      <div class="info-item"><div class="k">Keberangkatan</div><div class="v">${fmtDT(d.departure)}</div></div>
+      <div class="info-item"><div class="k">Tiba</div><div class="v">${fmtDT(d.arrive)}</div></div>
+      <div class="info-item"><div class="k">Berlaku dari</div><div class="v">${fmtT(d.valid_from)}</div></div>
+      <div class="info-item"><div class="k">Batas aktifasi</div><div class="v">${fmtT(d.expires_at)}</div></div>
+      ${d.scanned_at ? `<div class="info-item"><div class="k">Terakhir discan</div><div class="v">${fmtT(d.scanned_at)}</div></div>` : ''}
+      ${d.carrier ? `<div class="info-item"><div class="k">Carrier</div><div class="v">${esc(d.carrier)}</div></div>` : ''}
+    </div>`;
+
+    if (d.passengers && d.passengers.length) {
+      html += `<div style="margin-top:14px"><label>Penumpang (${d.passengers.length})</label>`;
+      for (const p of d.passengers) {
+        html += `<div class="passenger"><span>${esc(p.name || p.full_name || JSON.stringify(p))}</span><span class="cls">${esc(p.ticket_class || p.class || '')}</span></div>`;
+      }
+      html += `</div>`;
+    }
+    html += `</div>`;
+  }
+
+  if (d.preview) {
+    html += `<button class="btn-success" id="activateBtn">✅ Aktifkan Tiket</button>`;
+  } else if (reason === 'ok') {
+    html += `<button class="btn-primary" id="scanAgainBtn">Scan Berikutnya</button>`;
+  }
+
+  $('resultArea').innerHTML = html;
+
+  const act = $('activateBtn');
+  if (act) act.onclick = async () => {
+    act.disabled = true; act.textContent = 'Mengaktifkan…';
+    const res = await scanQR(lastPayload, false);
+    if (res) {
+      addHistory(res);
+      renderResult(res);
+      if (res.reason === 'ok') beep(true);
+    } else {
+      act.disabled = false; act.textContent = '✅ Aktifkan Tiket';
+    }
+  };
+  const again = $('scanAgainBtn');
+  if (again) again.onclick = () => { $('resultArea').innerHTML = ''; $('qrInput').value = ''; $('qrInput').focus(); };
+}
+
+function addHistory(d) {
+  const el = $('history');
+  const t = new Date().toLocaleTimeString('id-ID', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+  el.innerHTML = `${t} — ${esc(d.booking_code || d.code || '?')} · ${d.leg || ''} · <b>${esc(d.reason || '')}</b><br>` + el.innerHTML;
+}
+
+async function doScan(payload) {
+  payload = (payload || '').trim();
+  if (!payload) { $('scanErr').textContent = 'Masukkan kode QR dulu'; return; }
+  $('scanErr').textContent = '';
+  lastPayload = payload;
+  $('resultArea').innerHTML = '<div class="card" style="text-align:center;color:#8fa8c8">Memeriksa tiket…</div>';
+  const res = await scanQR(payload, true);
+  if (!res) { $('resultArea').innerHTML = ''; return; }
+  addHistory(res);
+  renderResult(res);
+  beep(res.ok === true);
+}
+
+$('manualBtn').onclick = () => doScan($('qrInput').value);
+$('qrInput').addEventListener('keydown', e => { if (e.key === 'Enter') doScan($('qrInput').value); });
+
+// ---------- CAMERA (BarcodeDetector — Chrome/Edge/Safari 17+) ----------
+$('camBtn').onclick = async () => {
+  if (stream) { stopCamera(); return; }
+  if (!('BarcodeDetector' in window)) {
+    $('scanErr').textContent = 'Browser tidak support scan kamera — gunakan input manual';
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    const video = $('video');
+    video.srcObject = stream;
+    await video.play();
+    $('videoWrap').style.display = 'block';
+    $('camBtn').textContent = '⏹️ Tutup Kamera';
+    scanning = true;
+    tick();
+  } catch (e) {
+    $('scanErr').textContent = 'Kamera gagal: ' + e.message;
+    stream = null;
+  }
+};
+
+const detector = 'BarcodeDetector' in window ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
+
+async function tick() {
+  if (!scanning || !stream) return;
+  const video = $('video');
+  if (video.readyState === video.HAVE_ENOUGH_DATA) {
+    try {
+      const codes = await detector.detect(video);
+      if (codes.length && Date.now() - lastScan > 2500) {
+        lastScan = Date.now();
+        const val = codes[0].rawValue;
+        $('qrInput').value = val;
+        stopCamera();
+        doScan(val);
+      }
+    } catch (_) {}
+  }
+  requestAnimationFrame(tick);
+}
+
+function stopCamera() {
+  scanning = false;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  $('videoWrap').style.display = 'none';
+  $('camBtn').textContent = '📷 Buka Kamera';
+}
+
+function beep(ok) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = ok ? 880 : 220;
+    o.type = 'sine'; g.gain.value = 0.15;
+    o.connect(g); g.connect(ctx.destination);
+    o.start(); o.stop(ctx.currentTime + 0.18);
+  } catch (_) {}
+}
+
+// Auto-login kalau token tersimpan
+if (token) {
+  // verifikasi token masih valid — coba scan dummy? cukup langsung tampilkan UI
+  showScanner();
+}
+</script>
+</body>
+</html>
