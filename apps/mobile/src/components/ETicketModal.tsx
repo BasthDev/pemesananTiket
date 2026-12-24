@@ -93,7 +93,7 @@ function LegTicket({
               style={[
                 styles.qrStamp,
                 scannedAt ? styles.qrStampUsed : styles.qrStampExpired,
-                { transform: [{ rotate: scannedAt ? '-14deg' : '14deg' }] },
+                { transform: [{ rotate: '-14deg' }] },
               ]}
             >
               <Text
